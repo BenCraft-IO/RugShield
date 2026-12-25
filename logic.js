@@ -153,3 +153,48 @@ export function toggleWatchlist(state,t){
   if(i>=0){ state.watchlist.splice(i,1); return false; }
   state.watchlist.unshift({chain:t.chain,address:t.address,symbol:t.symbol,name:t.name}); return true;
 }
+
+// ---- premium terminal extensions ----
+export const NETWORKS={solana:{name:'Solana',native:'SOL',icon:'◎',explorer:'https://solscan.io'},
+ bsc:{name:'BNB Chain',native:'BNB',icon:'◆',explorer:'https://bscscan.com'},
+ ethereum:{name:'Ethereum',native:'ETH',icon:'Ξ',explorer:'https://etherscan.io'},
+ base:{name:'Base',native:'ETH',icon:'⬢',explorer:'https://basescan.org'},
+ ton:{name:'TON',native:'TON',icon:'✈',explorer:'https://tonviewer.com'}};
+export function riskCategory(t,now=Date.now()){
+  if(!t||!(t.priceUsd>0)) return {category:'Unknown / Insufficient data',confidence:0,score:0,evidence:[],warnings:['No market data']};
+  const r=rugScore(t,now);
+  const category=r.score>=75?'Low observed risk':r.score>=55?'Caution':r.score>=35?'High risk':'Critical risk';
+  const evidence=[
+   {label:'Liquidity depth',value:fmtUsd(t.liquidityUsd),source:'DexScreener',verified:true},
+   {label:'24h volume',value:fmtUsd(t.volume24h),source:'DexScreener',verified:true},
+   {label:'Pair age',value:fmtAge(t.pairCreatedAt,now),source:'DexScreener',verified:true},
+   {label:'FDV / liquidity',value:t.liquidityUsd?(t.fdv/t.liquidityUsd).toFixed(1)+'×':'—',source:'Derived',verified:false},
+   {label:'Buy/sell txns 24h',value:`${t.buys24h||0}/${t.sells24h||0}`,source:'DexScreener',verified:true},
+   {label:'Contract ownership / mint & freeze authority',value:'Unknown — needs chain adapter',source:'Not connected',verified:false},
+   {label:'Holder distribution / clusters',value:'Unknown — needs indexer',source:'Not connected',verified:false},
+   {label:'Liquidity lock',value:'Unknown — no lock evidence',source:'Not connected',verified:false},
+   {label:'Transfer tax / honeypot simulation',value:'Unknown — needs simulation backend',source:'Not connected',verified:false}];
+  return {category,score:r.score,confidence:45,warnings:r.warnings,checks:r.checks,evidence,scannedAt:now,
+   note:'Market-data signals only. Never a guarantee of safety.'};
+}
+export function routeComparison(t,amountUsd,feeBps=PAPER_FEE_BPS,slippageBps=100,priorityUsd=0){
+  amountUsd=num(amountUsd); if(!t||!(amountUsd>0)) return [];
+  const impact=impactFor(amountUsd,t.liquidityUsd);
+  const mk=(name,feeMult,impactMult,gas,note)=>{const fee=feeFor(amountUsd,feeBps)*feeMult;
+   const imp=impact*impactMult, out=Math.max(0,amountUsd-fee-gas)*(1-imp);
+   return {name,expectedOutUsd:out,minReceivedUsd:out*(1-num(slippageBps)/10000),
+    feeUsd:fee,gasUsd:gas,priorityUsd:num(priorityUsd),impactPct:imp*100,
+    totalCostUsd:amountUsd-out+num(priorityUsd),note};};
+  return [mk(t.chain==='solana'?'Jupiter route (preview)':'DEX route (preview)',1,1,0.02,'Best net output'),
+   mk('Direct pool (preview)',0.7,1.6,0.01,'Higher impact'),
+   mk('Split route (preview)',1.15,0.65,0.04,'Lower impact, more fees')]
+   .sort((a,b)=>b.expectedOutUsd-a.expectedOutUsd);
+}
+export function simulateTrade(t,side,amountUsd,feeBps=PAPER_FEE_BPS,slippageBps=100){
+  const routes=routeComparison(t,amountUsd,feeBps,slippageBps); const best=routes[0]||null;
+  return {side,paper:true,broadcast:false,routes,best,
+   warnings:riskCategory(t).warnings,
+   receipt:best?{status:'Paper simulation — not broadcast',expectedOutUsd:best.expectedOutUsd,
+    minReceivedUsd:best.minReceivedUsd,feeUsd:best.feeUsd,impactPct:best.impactPct}:null};
+}
+export const isValidWatchWallet=(chain,addr)=>CHAINS.includes(chain)&&guessChains(addr).includes(chain);
