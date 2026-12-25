@@ -1,6 +1,6 @@
 # RugShield 🛡️ DEX Trade
 
-Paper-first DEX trading bot/agent project: instant buy/sell UX, rugpull hard gates, Trading/Open Orders lists, Refresh, price alerts — Solana, BSC, Base, TON/GRAM.
+Paper-first DEX trading bot/agent project: instant buy/sell UX, rugpull hard gates, Trading/Open Orders lists, Refresh, price alerts — Solana, BNB Chain, Ethereum, Base, TON.
 
 ## Agent, follow this GitHub and work
 ```text
@@ -15,7 +15,7 @@ python3 -m rugshield quote examples/sample-token.json --amount 5
 python3 -m rugshield demo examples/sample-token.json --amount 5
 python3 -m unittest discover -s tests -v
 ```
-Python 3.10+, stdlib only. **No signing code, no private keys, ever.** See [SECURITY.md](SECURITY.md), [DISCLAIMER.md](DISCLAIMER.md).
+Core logic Python stdlib-testable; production deps pinned in pyproject/Docker. Paper default, mainnet signing OFF by default. See [SECURITY.md](SECURITY.md), [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md).
 
 ## Status
-v0.1 skeleton: paper DEX engine (quote stub, instant paper buy/sell, positions, limit/DCA/TP/SL orders, alerts, refresh snapshot), bot spec, admin setup guide. Live data adapters + Telegram bot are next (see PLAN.md).
+Implemented: Telegram auth, persistent importable burner wallet (backup gate, encrypted, watch-only, duplicate protection), DB/paper portfolio/ledger/orders/alerts/workers, risk/Wallet Intelligence, quote comparison, Jupiter/EVM/TON adapters with explicit blockers, isolated signer authorization, cross-chain/tx state machines, API/Telegram terminal cores, Docker. 36 tests pass. Honest blockers in docs/IMPLEMENTATION.md (TON SDK address/signing, live provider verification, signing submission audit).
