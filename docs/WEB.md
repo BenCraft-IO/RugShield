@@ -12,19 +12,35 @@ node --test web/tests/logic.test.js     # pure-logic tests (from repo root)
 Deploy the `web/` folder to any static host (GitHub Pages, Cloudflare Pages, Netlify, Vercel static).
 Set public values in `web/config.js` before deploy — public addresses/URLs only, never keys.
 
-## Features (now)
-- Trending / New / Gainers discovery + search / paste-contract, via verified DexScreener public API
-  (`token-boosts/top`, `token-profiles/latest`, `tokens/v1`, `token-pairs/v1`, `latest/dex/search`).
-- Multi-chain filter: Solana, BNB Chain, Ethereum, Base, TON.
-- Token detail: price, liquidity, volume, mcap/FDV, pair age, txns, socials/website,
-  DexScreener chart embed (source labelled), heuristic rug score with checks/warnings.
-- Paper buy/sell portfolio (localStorage, $10,000 start), Trading history, Open Orders
-  (limit buy, TP, SL), price alerts, watchlist, Refresh + 60s auto-check of orders/alerts.
-- Swap quote panel: Jupiter quote for Solana with `platformFeeBps` from config (read-only quote).
-  EVM 0x quotes need an API key → backend proxy only (`evmQuoteBackendUrl`), never browser-embedded.
-  TON quotes need STON.fi/Omniston backend adapter.
-- Wallet connect UI is external-signing placeholder only. No seed/private key entry, ever.
-  Live signing disabled until backend + isolated signer audit.
+## Features (premium terminal)
+Design: dark emerald/near-black, neon-green accent, Space Grotesk headings, Inter body,
+JetBrains Mono financial data. Original implementation; Padre Trenches / pump.fun / jup.ag
+used only as layout inspiration (trenches columns, quick-buy presets, swap card), no copied assets.
+Desktop sidebar + top status bar; mobile bottom nav (Overview/Trade/Scanner/Portfolio/More).
+
+Sections, all functional with live DexScreener data or labeled Demo/Paper/Preview/Coming Soon:
+- **Overview** — paper portfolio/PnL/positions/orders, quick actions, demo Smart Money,
+  security alerts, Trenches columns (New / Trending / Gainers).
+- **Trade / Swap** — search/paste contract, DexScreener chart embed, stats, buy/sell presets +
+  custom amount, slippage, priority-fee preview, route comparison by net output, estimated/min
+  received, impact, disclosed fee, paper simulation receipt with confirmation. No broadcast.
+- **Security Scanner** — risk category (Low observed / Caution / High / Critical / Unknown),
+  evidence table with source + verified-vs-unknown, confidence, scan timestamp. Never "safe".
+  Ownership/holders/lock/tax checks labeled Unknown until chain/indexer backend connects.
+- **Wallet Intelligence** — manual public-wallet watchlist (validated, persisted); Smart Money /
+  whale / early-buyer rows are labeled demo fixtures; discovery/clusters = Preview (indexer needed).
+- **My Burner Wallet** — create/import/restore = Coming Soon (isolated audited recovery interface
+  only, never seed/private-key entry in web or Telegram chat); watch-only public address save/copy;
+  per-network connection status (selector ≠ connected).
+- **Portfolio / Orders / Alerts / History** — persistent localStorage paper state (v2, migrates v1),
+  allocation, cost basis, realized/unrealized PnL, limit/TP/SL orders, price alerts + notification
+  preferences, paper receipts. No fabricated on-chain transactions.
+- **Settings** — trading defaults, Telegram auth preview (server-side initData verification),
+  protected admin demo gate (fee config/projection/provider health moved out of trader dashboard).
+- Accessibility: labels, focus rings, keyboard Escape, contrast, skeletons, empty/error states,
+  confirmation dialogs, no mobile horizontal overflow.
+- Live mode locked: backend + isolated signer + backup verification + audit required;
+  no frontend-only live toggle. EVM 0x / TON quotes need backend proxy (keys never in browser).
 
 ## Fee revenue model (disclosed, no hidden fees)
 1. **Swap platform fee** — default 50 bps (0.50%), configurable in `web/config.js`, shown before

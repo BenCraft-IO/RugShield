@@ -21,6 +21,9 @@ Core logic Python stdlib-testable; production deps pinned in pyproject/Docker. P
 Implemented: Telegram auth, persistent importable burner wallet (backup gate, encrypted, watch-only, duplicate protection), DB/paper portfolio/ledger/orders/alerts/workers, risk/Wallet Intelligence, quote comparison, Jupiter/EVM/TON adapters with explicit blockers, isolated signer authorization, cross-chain/tx state machines, API/Telegram terminal cores, Docker. 36 tests pass. Honest blockers in docs/IMPLEMENTATION.md (TON SDK address/signing, live provider verification, signing submission audit).
 
 ## Web DEX terminal
-Static web terminal in `web/` (discovery, rug score, chart, paper trading, orders/alerts/watchlist,
-Jupiter quote panel, disclosed swap-fee model + calculator). Preview: `cd web && python3 -m http.server 8080`.
-Tests: `node --test web/tests/logic.test.js`. See [docs/WEB.md](docs/WEB.md).
+Premium static web terminal in `web/` — Overview/Trenches, Trade/Swap, Security Scanner,
+Wallet Intelligence, Burner Wallet (watch-only preview), Portfolio, Orders, Alerts, History,
+Settings + protected admin demo gate. Emerald/neon theme, responsive sidebar/bottom-nav,
+live DexScreener data, paper trading only, live signing locked. Preview:
+`cd web && python3 -m http.server 8080`. Tests: `node --test web/tests/logic.test.js` (10 pass).
+See [docs/WEB.md](docs/WEB.md).

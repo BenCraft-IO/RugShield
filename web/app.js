@@ -1,311 +1,306 @@
-import {CHAINS,CHAIN_LABEL,bestPairPerToken,sortTokens,filterChain,rugScore,paperBuy,paperSell,
- positionPnl,orderTriggered,alertTriggered,toggleWatchlist,emptyState,fmtUsd,fmtPrice,fmtAge,fmtPct,
- shortAddr,isTokenAddress,guessChains,tokenKey,feeProjection,jupiterQuoteUrl,num} from './logic.js';
-
-const CFG = window.RUGSHIELD_CONFIG || {platformFeeBps:50,jupiterFeeAccount:'',evmQuoteBackendUrl:'',referralSharePct:20};
-const DEX = 'https://api.dexscreener.com';
-const LS = 'rugshield.web.v1';
-const $ = s => document.querySelector(s);
-const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const safeUrl = u => /^https:\/\//.test(u||'') ? u : '';
-
-let state = load(); let tokens = []; let selected = null;
-let chainFilter = 'all'; let listMode = 'trending'; let sideMode = 'trading';
-let priceCache = {}; // tokenKey -> token (latest known)
-
-function load(){ try{ const s=JSON.parse(localStorage.getItem(LS)); if(s&&s.positions) return {...emptyState(),...s}; }catch{} return emptyState(); }
-function save(){ localStorage.setItem(LS, JSON.stringify(state)); }
-function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show');
-  clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'),3400); }
-
-async function getJson(url){ const r=await fetch(url,{headers:{accept:'application/json'}});
-  if(!r.ok) throw new Error('API '+r.status); return r.json(); }
-
-// Discovery: DexScreener boosts (trending) + latest profiles (new), then pair data per chain.
-async function discover(){
-  const [boosts,profiles] = await Promise.allSettled([
-    getJson(DEX+'/token-boosts/top/v1'), getJson(DEX+'/token-profiles/latest/v1')]);
-  const refs=[];
-  for(const r of [boosts,profiles]) if(r.status==='fulfilled'&&Array.isArray(r.value))
-    for(const x of r.value) if(CHAINS.includes(x.chainId)&&x.tokenAddress) refs.push(x);
-  const byChain={}; for(const x of refs) (byChain[x.chainId]??=[]).push(x.tokenAddress);
-  const pairLists=await Promise.allSettled(Object.entries(byChain).map(([c,addrs])=>
-    getJson(`${DEX}/tokens/v1/${c}/${[...new Set(addrs)].slice(0,30).join(',')}`)));
-  let pairs=[]; for(const r of pairLists) if(r.status==='fulfilled')
-    pairs.push(...(Array.isArray(r.value)?r.value:(r.value.pairs||[])));
-  if(!pairs.length){ // fallback: broad searches so terminal is never empty
-    const searches=await Promise.allSettled(['SOL','ETH','BNB','TON'].map(q=>
-      getJson(DEX+'/latest/dex/search?q='+encodeURIComponent(q))));
-    for(const r of searches) if(r.status==='fulfilled') pairs.push(...(r.value.pairs||[]));
-  }
-  return bestPairPerToken(pairs);
+import {CHAINS,NETWORKS,bestPairPerToken,sortTokens,filterChain,rugScore,riskCategory,routeComparison,simulateTrade,paperBuy,paperSell,positionPnl,orderTriggered,alertTriggered,toggleWatchlist,emptyState,fmtUsd,fmtPrice,fmtAge,fmtPct,shortAddr,isTokenAddress,guessChains,tokenKey,feeProjection,isValidWatchWallet,num} from './logic.js';
+const CFG=window.RUGSHIELD_CONFIG||{platformFeeBps:50,referralSharePct:20};
+const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LS='rugshield.web.v2', OLD='rugshield.web.v1';
+let state; try{state=JSON.parse(localStorage.getItem(LS)||localStorage.getItem(OLD))||emptyState()}catch{state=emptyState()}
+Object.assign(state,{orders:[],alerts:[],watchlist:[],trades:[],positions:{},...state});
+state.intel=state.intel||[]; state.prefs=state.prefs||{priceAlerts:true,walletAlerts:true,smartMoney:true,whale:true,security:true,orders:true,failed:true,network:true};
+state.burner=state.burner||null; state.settings=state.settings||{slippageBps:100,priorityUsd:0,preset:100};
+const save=()=>localStorage.setItem(LS,JSON.stringify(state));
+let view='overview', chain='all', tokens=[], selected=null, loading=true, loadErr='', updatedAt=null, side='buy', adminUnlocked=false;
+const NAV=[['overview','◎','Overview'],['trade','⇄','Trade / Swap'],['scanner','🛡','Security Scanner'],['intel','◉','Wallet Intelligence'],['burner','🔥','My Burner Wallet'],['portfolio','▦','Portfolio'],['orders','☰','Orders'],['alerts','🔔','Alerts'],['history','↺','History'],['settings','⚙','Settings']];
+const DEMO_SMART=[{label:'Demo Smart Wallet A',chain:'solana',addr:'Demo…A111',action:'Accumulating (demo fixture)',pnl:'+$12.4K demo',kind:'Inferred relationship — demo'},
+{label:'Demo Whale B',chain:'base',addr:'0xDemo…B222',action:'Large buy (demo fixture)',pnl:'+$48K demo',kind:'Verified fact: none — demo only'},
+{label:'Demo Early Buyer C',chain:'bsc',addr:'0xDemo…C333',action:'Early entry (demo fixture)',pnl:'+210% demo',kind:'Inferred — demo'}];
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),3200)}
+function modal(html){const m=$('#modal');m.innerHTML=`<div class="panel">${html}</div>`;m.classList.remove('hidden');
+ m.onclick=e=>{if(e.target===m)closeModal()}; m.querySelector('button,input')?.focus()}
+function closeModal(){$('#modal').classList.add('hidden')}
+function confirmBox(title,body,okLabel,fn){modal(`<h2>${esc(title)}</h2><p class="muted">${esc(body)}</p>
+ <div class="quick"><button class="primary" id="cfOk">${esc(okLabel)}</button><button class="ghost" id="cfNo">Cancel</button></div>`);
+ $('#cfNo').onclick=closeModal;$('#cfOk').onclick=()=>{closeModal();fn()}}
+const riskBadge=t=>{const r=riskCategory(t);const cls=r.category.startsWith('Low')?'risk-low':r.category==='Caution'?'risk-caution':r.category.startsWith('High')?'risk-high':r.category.startsWith('Critical')?'risk-critical':'risk-unknown';
+ return `<span class="badge ${cls}">${esc(r.category)} · ${r.score}</span>`};
+const priceOf=p=>tokens.find(t=>tokenKey(t.chain,t.address)===tokenKey(p.chain,p.address))?.priceUsd||p.avgPrice||0;
+function portfolioStats(){let value=0,cost=0;for(const p of Object.values(state.positions)){value+=p.qty*priceOf(p);cost+=p.costUsd}
+ const realized=state.trades.filter(t=>t.side==='sell').reduce((a,t)=>a+(t.pnl||0),0);
+ const today=new Date().toDateString(), daily=state.trades.filter(t=>new Date(t.ts).toDateString()===today&&t.side==='sell').reduce((a,t)=>a+(t.pnl||0),0);
+ return {value,cost,unrealized:value-cost,realized,daily,total:state.cash+value}}
+async function fetchJson(url){const r=await fetch(url);if(!r.ok)throw new Error('DexScreener HTTP '+r.status);return r.json()}
+async function loadTokens(){loading=true;renderStatus();
+ try{const [boosts,profiles]=await Promise.allSettled([fetchJson('https://api.dexscreener.com/token-boosts/latest/v1'),fetchJson('https://api.dexscreener.com/token-profiles/latest/v1')]);
+  const refs=[];for(const r of[boosts,profiles])if(r.status==='fulfilled'&&Array.isArray(r.value))refs.push(...r.value.slice(0,25));
+  const byChain={};refs.forEach(x=>{if(CHAINS.includes(x.chainId)&&x.tokenAddress)(byChain[x.chainId]=byChain[x.chainId]||[]).push(x.tokenAddress)});
+  let pairs=[];await Promise.all(Object.entries(byChain).map(async([c,addrs])=>{
+   for(let i=0;i<addrs.length;i+=30){const d=await fetchJson(`https://api.dexscreener.com/tokens/v1/${c}/${addrs.slice(i,i+30).join(',')}`);
+    pairs.push(...(Array.isArray(d)?d:d.pairs||[]))}}));
+  if(!pairs.length){const d=await fetchJson('https://api.dexscreener.com/latest/dex/search?q=SOL');pairs=d.pairs||[]}
+  tokens=bestPairPerToken(pairs);updatedAt=new Date();loadErr='';
+  if(!selected&&tokens.length)selected=sortTokens(tokens,'trending')[0];
+ }catch(e){loadErr=e.message} loading=false;render()}
+async function search(q){q=q.trim();if(!q)return toast('Enter a token or contract');
+ loading=true;view='trade';render();
+ try{let pairs=[];
+  if(isTokenAddress(q)){for(const c of guessChains(q)){const d=await fetchJson(`https://api.dexscreener.com/token-pairs/v1/${c}/${q}`);pairs.push(...(Array.isArray(d)?d:d.pairs||[]))}}
+  else{const d=await fetchJson('https://api.dexscreener.com/latest/dex/search?q='+encodeURIComponent(q));pairs=d.pairs||[]}
+  const found=bestPairPerToken(pairs);if(!found.length)throw new Error('No pairs found for “'+q+'”');
+  for(const t of found)if(!tokens.some(x=>tokenKey(x.chain,x.address)===tokenKey(t.chain,t.address)))tokens.unshift(t);
+  selected=sortTokens(found,'liquidity')[0];chain=selected.chain;$('#networkSel').value=chain;loadErr='';
+ }catch(e){loadErr=e.message;toast(loadErr)} loading=false;render()}
+function tokenCard(t){if(!t)return'';return `<button class="token" data-token="${esc(tokenKey(t.chain,t.address))}" aria-label="Open ${esc(t.symbol)}">
+ ${t.imageUrl?`<img src="${esc(t.imageUrl)}" alt="" loading="lazy" onerror="this.remove()">`:'<span aria-hidden="true">◆</span>'}
+ <span class="grow"><span class="sym">${esc(t.symbol)}</span> <span class="muted small">${esc(NETWORKS[t.chain].name)} · ${fmtAge(t.pairCreatedAt)}</span>
+ <span class="sub" style="display:block">${esc(t.name)} · Liq ${fmtUsd(t.liquidityUsd)} · Vol ${fmtUsd(t.volume24h)}</span></span>
+ <span class="num" style="text-align:right">${fmtPrice(t.priceUsd)}<br><span class="${t.change24h>=0?'pos':'neg'}">${fmtPct(t.change24h)}</span></span></button>`}
+function bindTokens(root=document){root.querySelectorAll('[data-token]').forEach(b=>b.onclick=()=>{
+ selected=tokens.find(t=>tokenKey(t.chain,t.address)===b.dataset.token)||selected;view='trade';render()})}
+function skeleton(){return '<div class="card"><div class="skel"></div><div class="skel"></div><div class="skel"></div><p class="muted">Loading live DexScreener data…</p></div>'}
+function empty(msg){return `<div class="card empty">${esc(msg)}</div>`}
+function renderStatus(){const p=portfolioStats();
+ $('#statusBar').innerHTML=`<span>Mode <b>PAPER</b></span><span>Network <b>${chain==='all'?'All chains':NETWORKS[chain].name}</b> (data only, not wallet-connected)</span>
+ <span>Paper total <b>${fmtUsd(p.total)}</b></span><span>Open orders <b>${state.orders.filter(o=>o.status==='open').length}</b></span>
+ <span>Data <b>${loadErr?'Error':updatedAt?'DexScreener '+updatedAt.toLocaleTimeString():'Loading…'}</b></span>`}
+function renderNav(){$('#sideNav').innerHTML=NAV.map(([id,icon,label])=>`<button class="navbtn ${view===id?'on':''}" data-nav="${id}" aria-current="${view===id}"><span aria-hidden="true">${icon}</span>${label}</button>`).join('');
+ const main=[NAV[0],NAV[1],NAV[2],NAV[5]];
+ $('#bottomNav').innerHTML=main.map(([id,icon,label])=>`<button class="${view===id?'on':''}" data-nav="${id}"><span>${icon}</span>${label.split(' ')[0]}</button>`).join('')+
+ `<button id="moreBtn"><span>•••</span>More</button>`;
+ document.querySelectorAll('[data-nav]').forEach(b=>b.onclick=()=>{view=b.dataset.nav;$('#sheet').classList.add('hidden');render()});
+ $('#moreBtn').onclick=()=>{const s=$('#sheet');s.innerHTML=`<div class="panel"><h2>More</h2>${NAV.slice(3).map(([id,icon,label])=>`<button class="navbtn ${view===id?'on':''}" data-nav="${id}">${icon} ${label}</button>`).join('')}
+ <button class="ghost" id="sheetClose" style="width:100%;margin-top:10px">Close</button></div>`;s.classList.remove('hidden');
+  s.querySelectorAll('[data-nav]').forEach(b=>b.onclick=()=>{view=b.dataset.nav;s.classList.add('hidden');render()});
+  $('#sheetClose').onclick=()=>s.classList.add('hidden')}}
+function overview(){const p=portfolioStats(),list=filterChain(tokens,chain);
+ const col=(title,items)=>`<section class="card"><h3>${title}</h3>${loading?skeleton():items.length?items.slice(0,8).map(tokenCard).join(''):empty('No tokens in this filter yet.')}</section>`;
+ return `<h1>Overview</h1><div class="quick" style="margin-bottom:14px">
+  <button class="primary" data-go="trade">Buy / Swap</button><button class="ghost" data-go="trade">Sell</button>
+  <button class="ghost" data-go="scanner">Scan token</button><button class="ghost" id="refreshBtn">↻ Refresh data</button></div>
+ <div class="grid stats">
+  ${[['Portfolio value (paper)',fmtUsd(p.total)],['Available paper cash',fmtUsd(state.cash)],['Daily PnL (realized)',fmtUsd(p.daily)],['Overall PnL',fmtUsd(p.realized+p.unrealized)],['Open positions',Object.keys(state.positions).length],['Active orders',state.orders.filter(o=>o.status==='open').length]].map(([k,v])=>`<div class="card stat"><small>${k}</small><b>${v}</b></div>`).join('')}
+ </div>
+ <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr));margin-top:14px">
+  <section class="card"><h3>Smart Money <span class="badge demo">DEMO</span></h3>${DEMO_SMART.map(w=>`<div class="kv"><span>${esc(w.label)}<br><small>${esc(w.kind)}</small></span><b>${esc(w.action)}</b></div>`).join('')}</section>
+  <section class="card"><h3>Security alerts</h3>${list.filter(t=>riskCategory(t).score<40).slice(0,5).map(t=>`<div class="kv"><span>${esc(t.symbol)} ${esc(NETWORKS[t.chain].name)}</span>${riskBadge(t)}</div>`).join('')||'<p class="muted">No critical observed-risk tokens in current feed.</p>'}</section>
+  <section class="card"><h3>Recent paper transactions</h3>${state.trades.slice(0,5).map(t=>`<div class="kv"><span>${t.side.toUpperCase()} ${esc(t.symbol)}</span><b class="num">${fmtUsd(t.amountUsd)}</b></div>`).join('')||'<p class="muted">No paper trades yet.</p>'}</section>
+ </div>
+ <h2 style="margin-top:20px">Trenches</h2><div class="grid trenches">
+  ${col('✨ New',sortTokens(list,'new'))}${col('🔥 Trending',sortTokens(list,'trending'))}${col('📈 Gainers',sortTokens(list,'gainers'))}
+ </div>`}
+function tradeView(){const t=selected;if(loading)return skeleton();
+ if(!t)return empty('Search or paste a contract above to open the trading terminal.');
+ const pos=state.positions[tokenKey(t.chain,t.address)], watched=state.watchlist.some(w=>tokenKey(w.chain,w.address)===tokenKey(t.chain,t.address));
+ const amt=num(state.settings.preset)||100, sim=simulateTrade(t,side,amt,CFG.platformFeeBps,state.settings.slippageBps);
+ return `<h1>Trade / Swap <span class="badge paper">PAPER</span></h1>
+ <div class="trade-layout"><section class="card">
+  <div class="quick" style="justify-content:space-between"><div><h2 style="margin:0">${esc(t.symbol)} <span class="muted small">${esc(t.name)}</span></h2>
+  <span class="mono small">${esc(NETWORKS[t.chain].icon)} ${esc(NETWORKS[t.chain].name)} · ${esc(shortAddr(t.address))}</span>
+  <button class="link" id="copyAddr">Copy</button></div><div>${riskBadge(t)} <button class="ghost" id="watchBtn">${watched?'★ Watching':'☆ Watch'}</button></div></div>
+  <div class="grid stats" style="margin:12px 0">${[['Price',fmtPrice(t.priceUsd)],['24h',fmtPct(t.change24h)],['Liquidity',fmtUsd(t.liquidityUsd)],['Volume 24h',fmtUsd(t.volume24h)],['Market cap',fmtUsd(t.mcap)],['Age',fmtAge(t.pairCreatedAt)]].map(([k,v])=>`<div class="stat"><small>${k}</small><b style="font-size:17px">${v}</b></div>`).join('')}</div>
+  ${t.pairAddress?`<iframe class="chart" title="${esc(t.symbol)} chart from DexScreener" loading="lazy" src="https://dexscreener.com/${esc(t.chain)}/${esc(t.pairAddress)}?embed=1&theme=dark&trades=0&info=0"></iframe><p class="muted small">Chart source: DexScreener embed.</p>`:empty('No chart pair available.')}
+  <div class="quick">${t.websites.map(u=>`<a href="${esc(u)}" target="_blank" rel="noopener">Website ↗</a>`).join('')}
+  ${t.socials.map(s=>`<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.type)} ↗</a>`).join('')}
+  ${t.url?`<a href="${esc(t.url)}" target="_blank" rel="noopener">DexScreener ↗</a>`:''}
+  <button class="link" data-go="scanner">Full security scan →</button></div>
+ </section>
+ <aside class="card"><h3>${side==='buy'?'Buy':'Sell'} ${esc(t.symbol)} — paper</h3>
+  <div class="tabs" role="tablist"><button data-side="buy" class="${side==='buy'?'on':''}">Buy</button><button data-side="sell" class="${side==='sell'?'on':''}">Sell</button></div>
+  ${pos?`<p class="small">Position: <b class="num">${pos.qty.toPrecision(6)}</b> · value ${fmtUsd(pos.qty*t.priceUsd)} · PnL <span class="${positionPnl(pos,t.priceUsd).pnl>=0?'pos':'neg'}">${fmtUsd(positionPnl(pos,t.priceUsd).pnl)}</span></p>`:'<p class="muted small">No paper position in this token.</p>'}
+  <div class="presets">${[25,50,100,250].map(v=>`<button class="ghost" data-preset="${v}">$${v}</button>`).join('')}</div>
+  <label class="fld">${side==='buy'?'Amount (USD)':'Sell percent (%)'}<input id="tradeAmt" type="number" min="0" value="${side==='buy'?amt:50}"></label>
+  <label class="fld">Slippage (bps)<input id="slip" type="number" min="0" max="5000" value="${state.settings.slippageBps}"></label>
+  <label class="fld">Priority fee (USD, preview)<input id="prio" type="number" min="0" step="0.01" value="${state.settings.priorityUsd}"></label>
+  <div id="simBox">${simHtml(sim)}</div>
+  <button class="primary" id="execBtn" style="width:100%">${side==='buy'?'Paper buy':'Paper sell'} — no broadcast</button>
+  <div class="grid" style="grid-template-columns:1fr 1fr;margin-top:10px">
+   <button class="ghost" id="orderBtn">Limit / TP / SL</button><button class="ghost" id="alertBtn">Price alert</button></div>
+  <p class="muted small">Live execution unavailable: backend + isolated signer + backup verification required. Fee disclosed: ${(CFG.platformFeeBps/100).toFixed(2)}% simulated.</p>
+ </aside></div>`}
+function simHtml(sim){if(!sim.best)return '<p class="muted">Enter amount for route preview.</p>';
+ return `<h4>Route comparison (preview, net output)</h4>${sim.routes.map((r,i)=>`<div class="kv"><span>${i===0?'★ ':''}${esc(r.name)}<br><small>${esc(r.note)} · impact ${r.impactPct.toFixed(2)}%</small></span>
+ <b class="num">${fmtUsd(r.expectedOutUsd)}<br><small>min ${fmtUsd(r.minReceivedUsd)}</small></b></div>`).join('')}
+ <div class="kv"><span>Platform fee</span><b class="num">${fmtUsd(sim.best.feeUsd)}</b></div>
+ ${sim.warnings.length?`<div class="warn">⚠ ${sim.warnings.map(esc).join('<br>⚠ ')}</div>`:''}`}
+function scannerView(){const t=selected;if(!t)return `<h1>Security Scanner</h1>${empty('Search a token first, then scan it here.')}`;
+ const r=riskCategory(t);
+ return `<h1>Security Scanner</h1><section class="card"><h2>${esc(t.symbol)} · ${esc(NETWORKS[t.chain].name)}</h2>
+ <p>${riskBadge(t)} <span class="badge demo">Confidence ${r.confidence}% — market data only</span></p>
+ <p class="muted">Scanned ${new Date(r.scannedAt).toLocaleString()} · ${esc(r.note)}</p>
+ ${r.warnings.length?`<div class="warn">⚠ ${r.warnings.map(esc).join('<br>⚠ ')}</div>`:''}
+ <div class="tablewrap"><table><thead><tr><th>Check</th><th>Evidence</th><th>Source</th><th>Status</th></tr></thead><tbody>
+ ${r.evidence.map(e=>`<tr><td>${esc(e.label)}</td><td class="num">${esc(e.value)}</td><td>${esc(e.source)}</td><td>${e.verified?'Verified data':'Unknown / inferred'}</td></tr>`).join('')}
+ </tbody></table></div><div class="quick" style="margin-top:12px"><button class="primary" data-go="trade">Trade (paper)</button>
+ <button class="ghost" id="rescanBtn">↻ Re-scan / refresh</button></div></section>`}
+function intelView(){return `<h1>Wallet Intelligence</h1>
+ <div class="warn">Autonomous discovery, whale/early-buyer and cluster detection need an indexer backend — <b>Preview</b>. Demo rows are labeled fixtures, not on-chain facts.</div>
+ <section class="card"><h3>Add wallet to watchlist</h3>
+ <div class="quick"><select id="intelChain" aria-label="Wallet chain">${CHAINS.map(c=>`<option value="${c}">${NETWORKS[c].name}</option>`).join('')}</select>
+ <input id="intelAddr" placeholder="Public wallet address" style="flex:1;min-width:200px" aria-label="Public wallet address">
+ <input id="intelLabel" placeholder="Label" aria-label="Wallet label"><button class="primary" id="intelAdd">Add</button></div>
+ <p class="muted small">Public addresses only. Never enter a seed phrase or private key.</p></section>
+ <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr));margin-top:14px">
+ <section class="card"><h3>Smart Money / Whales <span class="badge demo">DEMO</span></h3>
+ ${DEMO_SMART.map(w=>`<div class="kv"><span>${esc(w.label)}<br><small>${esc(w.kind)}</small></span><b>${esc(w.pnl)}</b></div>`).join('')}</section>
+ <section class="card"><h3>My tracked wallets</h3>
+ ${state.intel.length?state.intel.map((w,i)=>`<div class="kv"><span>${esc(w.label||'Wallet')} · ${esc(NETWORKS[w.chain].name)}<br><small class="mono">${esc(shortAddr(w.address))}</small></span>
+ <button class="danger" data-intel-del="${i}">Remove</button></div>`).join(''):empty('No tracked wallets yet. Add a public address above.')}
+ </section>
+ <section class="card"><h3>Relationship view <span class="badge demo">PREVIEW</span></h3>
+ <p class="muted">Verified facts and inferred links will be shown separately once the indexer is connected. Coordinated buy/sell detection: Coming Soon.</p></section></div>`}
+function burnerView(){const b=state.burner;
+ return `<h1>My Burner Wallet</h1>
+ <div class="warn">Live wallet creation/import/restore runs only in the isolated, audited recovery interface — <b>Coming Soon</b> here. This page never asks for a recovery phrase or private key.</div>
+ <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">
+ <section class="card"><h3>Create / Import / Restore</h3><p class="muted">Persistent burner wallet linked to your verified Telegram account, backup verification before live trading.</p>
+ <div class="quick"><button class="primary" data-soon="Create wallet">Create wallet</button><button class="ghost" data-soon="Import wallet">Import</button><button class="ghost" data-soon="Restore wallet">Restore</button></div></section>
+ <section class="card"><h3>Watch-only wallet</h3><p class="muted">Add a public address to preview receive/balance layout. No signing authority.</p>
+ <div class="quick"><select id="burnChain">${CHAINS.map(c=>`<option value="${c}">${NETWORKS[c].name}</option>`).join('')}</select>
+ <input id="burnAddr" placeholder="Public address" style="flex:1;min-width:180px"><button class="primary" id="burnAdd">Save watch-only</button></div>
+ ${b?`<div class="kv"><span>${esc(NETWORKS[b.chain].name)} address</span><b class="mono">${esc(shortAddr(b.address))}</b></div>
+ <div class="kv"><span>Balance</span><b>Unknown — RPC backend not connected</b></div>
+ <div class="quick"><button class="ghost" id="burnCopy">Copy receive address</button><button class="danger" id="burnRemove">Remove</button></div>`:''}
+ </section>
+ <section class="card"><h3>Networks</h3>${CHAINS.map(c=>`<div class="kv"><span>${NETWORKS[c].icon} ${NETWORKS[c].name} (${NETWORKS[c].native})</span><b>${b&&b.chain===c?'Watch-only saved':'Not connected'}</b></div>`).join('')}
+ <p class="muted small">A network in the selector does not mean connected.</p></section></div>`}
+function portfolioView(){const p=portfolioStats(),rows=Object.values(state.positions);
+ return `<h1>Portfolio <span class="badge paper">PAPER</span></h1>
+ <div class="grid stats">${[['Total',fmtUsd(p.total)],['Cash',fmtUsd(state.cash)],['Holdings',fmtUsd(p.value)],['Unrealized PnL',fmtUsd(p.unrealized)],['Realized PnL',fmtUsd(p.realized)],['Fees paid (sim)',fmtUsd(state.feesPaid||0)]].map(([k,v])=>`<div class="card stat"><small>${k}</small><b>${v}</b></div>`).join('')}</div>
+ <section class="card" style="margin-top:14px"><h3>Holdings &amp; allocation</h3>
+ ${rows.length?`<div class="tablewrap"><table><thead><tr><th>Token</th><th>Qty</th><th>Avg cost</th><th>Value</th><th>Allocation</th><th>PnL</th><th></th></tr></thead><tbody>
+ ${rows.map(pos=>{const price=priceOf(pos),pl=positionPnl(pos,price);return `<tr><td><b>${esc(pos.symbol)}</b><br><small>${esc(NETWORKS[pos.chain].name)}</small></td>
+ <td class="num">${pos.qty.toPrecision(6)}</td><td class="num">${fmtPrice(pos.avgPrice)}</td><td class="num">${fmtUsd(pl.value)}</td>
+ <td class="num">${p.value?(pl.value/p.value*100).toFixed(1):0}%</td><td class="num ${pl.pnl>=0?'pos':'neg'}">${fmtUsd(pl.pnl)} (${fmtPct(pl.pnlPct)})</td>
+ <td><button class="link" data-open-pos="${esc(tokenKey(pos.chain,pos.address))}">Trade</button></td></tr>`}).join('')}</tbody></table></div>`
+ :empty('No paper positions yet. Buy from Trade / Swap.')}
+ <button class="danger" id="resetPaper">Reset paper account</button></section>`}
+function ordersView(){const open=state.orders.filter(o=>o.status==='open'),done=state.orders.filter(o=>o.status!=='open');
+ const row=o=>`<tr><td>${esc(o.type)}</td><td><b>${esc(o.symbol)}</b><br><small>${esc(NETWORKS[o.chain]?.name||o.chain)}</small></td>
+ <td class="num">${fmtPrice(o.triggerPrice)}</td><td class="num">${o.amountUsd?fmtUsd(o.amountUsd):(o.pct||'')+'%'}</td><td>${esc(o.status)}</td>
+ <td>${o.status==='open'?`<button class="danger" data-order-cancel="${esc(o.id)}">Cancel</button>`:''}</td></tr>`;
+ return `<h1>Orders <span class="badge paper">PAPER</span></h1>
+ <section class="card"><div class="quick"><button class="primary" data-go="trade">New order from Trade</button>
+ <button class="ghost" id="checkOrders">↻ Refresh &amp; check triggers</button></div>
+ <h3 style="margin-top:14px">Open orders (${open.length})</h3>
+ ${open.length?`<div class="tablewrap"><table><thead><tr><th>Type</th><th>Token</th><th>Trigger</th><th>Size</th><th>Status</th><th></th></tr></thead><tbody>${open.map(row).join('')}</tbody></table></div>`:empty('No open paper orders. Limit, TP, SL and DCA-style recurring orders are created from Trade.')}
+ <h3>Filled / cancelled / failed</h3>${done.length?`<div class="tablewrap"><table><tbody>${done.map(row).join('')}</tbody></table></div>`:'<p class="muted">None yet.</p>'}
+ <p class="muted small">Paper orders persist in this browser and check on refresh. Live orders need backend workers.</p></section>`}
+function alertsView(){const prefs=[['priceAlerts','Price alerts'],['walletAlerts','Wallet activity'],['smartMoney','Smart Money accumulation'],['whale','Whale movements'],['security','Token security changes'],['orders','Order execution'],['failed','Failed transactions'],['network','Network interruptions']];
+ return `<h1>Alerts</h1><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(290px,1fr))">
+ <section class="card"><h3>My price alerts</h3>
+ ${state.alerts.length?state.alerts.map(a=>`<div class="kv"><span><b>${esc(a.symbol)}</b> ${esc(a.direction)} ${fmtPrice(a.targetPrice)}<br><small>${esc(a.status)}</small></span>
+ ${a.status==='open'?`<button class="danger" data-alert-cancel="${esc(a.id)}">Cancel</button>`:''}</div>`).join(''):empty('No alerts yet. Create one from Trade.')}
+ <button class="ghost" id="checkAlerts">↻ Refresh &amp; check</button></section>
+ <section class="card"><h3>Notification preferences</h3>
+ ${prefs.map(([k,label])=>`<label class="kv" style="cursor:pointer"><span>${label}</span><input type="checkbox" data-pref="${k}" ${state.prefs[k]?'checked':''} aria-label="${label}"></label>`).join('')}
+ <p class="muted small">Preferences save locally. Push/Telegram delivery: Coming Soon with backend.</p></section></div>`}
+function historyView(){return `<h1>Transaction History</h1><section class="card">
+ ${state.trades.length?`<div class="tablewrap"><table><thead><tr><th>Time</th><th>Side</th><th>Token</th><th>Amount</th><th>Price</th><th>Fee</th><th>PnL</th><th>Status</th></tr></thead><tbody>
+ ${state.trades.map(t=>`<tr><td>${new Date(t.ts).toLocaleString()}</td><td>${t.side.toUpperCase()}</td><td><b>${esc(t.symbol)}</b><br><small>${esc(NETWORKS[t.chain]?.name||t.chain)}</small></td>
+ <td class="num">${fmtUsd(t.amountUsd)}</td><td class="num">${fmtPrice(t.price)}</td><td class="num">${fmtUsd(t.fee)}</td>
+ <td class="num">${t.pnl!==undefined?fmtUsd(t.pnl):'—'}</td><td><span class="badge paper">PAPER FILLED</span></td></tr>`).join('')}</tbody></table></div>`
+ :empty('No paper transactions yet.')}
+ <p class="muted small">No fabricated on-chain transactions are shown. Live receipts appear here after backend execution exists.</p></section>`}
+function settingsView(){const proj=feeProjection({dailyVolumeUsd:50000,feeBps:CFG.platformFeeBps,days:30,referralSharePct:CFG.referralSharePct});
+ return `<h1>Settings</h1><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(290px,1fr))">
+ <section class="card"><h3>Trading defaults</h3>
+ <label class="fld">Preset amount (USD)<input id="setPreset" type="number" min="1" value="${state.settings.preset}"></label>
+ <label class="fld">Slippage (bps)<input id="setSlip" type="number" min="0" max="5000" value="${state.settings.slippageBps}"></label>
+ <label class="fld">Priority fee preview (USD)<input id="setPrio" type="number" min="0" step="0.01" value="${state.settings.priorityUsd}"></label>
+ <button class="primary" id="saveSettings">Save settings</button></section>
+ <section class="card"><h3>Account &amp; Telegram</h3>
+ <p class="muted">Telegram Mini App auth: <b>Preview</b>. initData must be verified server-side; Telegram identity is separate from wallet signing. Session expiry/revocation lives in backend.</p>
+ <button class="ghost" id="tgBtn2">Open RugShield bot</button>
+ <div class="kv"><span>Mode</span><b>PAPER — live locked</b></div>
+ <div class="kv"><span>Backup verification</span><b>Not completed</b></div></section>
+ <section class="card"><h3>Administrator <span class="badge demo">PROTECTED DEMO GATE</span></h3>
+ ${adminUnlocked?`<p class="muted">Demo admin preview — real admin requires backend auth + role check.</p>
+ <div class="kv"><span>Platform fee</span><b>${(CFG.platformFeeBps/100).toFixed(2)}%</b></div>
+ <div class="kv"><span>Example $50K/day volume → 30d net</span><b class="num">${fmtUsd(proj.net)}</b></div>
+ <div class="kv"><span>Referral share</span><b>${CFG.referralSharePct}% of fee</b></div>
+ <div class="kv"><span>Provider health</span><b>${loadErr?'DexScreener error':'DexScreener OK'}</b></div>
+ <button class="ghost" id="adminLock">Lock admin preview</button>`
+ :`<p class="muted">Fee revenue and system controls are not in the trader dashboard.</p>
+ <button class="primary" id="adminUnlock">Unlock admin preview (demo)</button>`}
+ </section></div>`}
+const VIEWS={overview,trade:tradeView,scanner:scannerView,intel:intelView,burner:burnerView,portfolio:portfolioView,orders:ordersView,alerts:alertsView,history:historyView,settings:settingsView};
+function render(){renderNav();renderStatus();
+ $('#view').innerHTML=(loadErr?`<div class="err" role="alert">Market data error: ${esc(loadErr)} <button class="link" id="retryBtn">Retry</button></div>`:'')+VIEWS[view]();
+ bindTokens();bindView()}
+function checkTriggers(){let changed=0;
+ for(const o of state.orders.filter(x=>x.status==='open')){const t=tokens.find(x=>tokenKey(x.chain,x.address)===tokenKey(o.chain,o.address));
+  if(t&&orderTriggered(o,t.priceUsd)){try{if(o.type==='limit-buy')paperBuy(state,t,o.amountUsd||100,CFG.platformFeeBps);
+   else paperSell(state,t,o.pct||100,CFG.platformFeeBps);o.status='filled'}catch(e){o.status='failed';o.error=e.message}changed++}}
+ for(const a of state.alerts.filter(x=>x.status==='open')){const t=tokens.find(x=>tokenKey(x.chain,x.address)===tokenKey(a.chain,a.address));
+  if(t&&alertTriggered(a,t.priceUsd)){a.status='triggered';changed++;if(state.prefs.priceAlerts)toast(`🔔 ${a.symbol} ${a.direction} ${fmtPrice(a.targetPrice)}`)}}
+ if(changed){save();toast(changed+' order/alert update(s)')}return changed}
+function bindView(){const v=$('#view');
+ v.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{view=b.dataset.go;render()});
+ v.querySelectorAll('[data-soon]').forEach(b=>b.onclick=()=>modal(`<h2>${esc(b.dataset.soon)} — Coming Soon</h2>
+  <p class="muted">This runs only in the isolated, audited recovery interface linked to your verified Telegram account. Never enter a recovery phrase or private key in ordinary web or Telegram chat.</p>
+  <button class="primary" onclick="document.querySelector('#modal').classList.add('hidden')">Understood</button>`));
+ const refresh=async()=>{await loadTokens();checkTriggers();render()};
+ $('#refreshBtn')?.addEventListener('click',refresh);$('#rescanBtn')?.addEventListener('click',refresh);
+ $('#retryBtn')?.addEventListener('click',refresh);$('#checkOrders')?.addEventListener('click',refresh);$('#checkAlerts')?.addEventListener('click',refresh);
+ $('#copyAddr')?.addEventListener('click',async()=>{await navigator.clipboard?.writeText(selected.address);toast('Contract copied')});
+ $('#watchBtn')?.addEventListener('click',()=>{toast(toggleWatchlist(state,selected)?'Added to watchlist':'Removed from watchlist');save();render()});
+ v.querySelectorAll('[data-side]').forEach(b=>b.onclick=()=>{side=b.dataset.side;render()});
+ v.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>{state.settings.preset=num(b.dataset.preset);save();render()});
+ const updSim=()=>{const amt=num($('#tradeAmt')?.value);state.settings.slippageBps=num($('#slip')?.value);
+  state.settings.priorityUsd=num($('#prio')?.value);if(side==='buy'&&amt>0)state.settings.preset=amt;save();
+  const box=$('#simBox');if(box&&selected)box.innerHTML=simHtml(simulateTrade(selected,side,side==='buy'?amt:(state.positions[tokenKey(selected.chain,selected.address)]?.qty||0)*selected.priceUsd*amt/100,CFG.platformFeeBps,state.settings.slippageBps))};
+ ['tradeAmt','slip','prio'].forEach(id=>$('#'+id)?.addEventListener('input',updSim));
+ $('#execBtn')?.addEventListener('click',()=>{const amt=num($('#tradeAmt').value);
+  confirmBox('Confirm paper '+(side),'Paper only — nothing is signed or broadcast. Fee '+(CFG.platformFeeBps/100).toFixed(2)+'% simulated.','Execute paper trade',()=>{
+   try{const tr=side==='buy'?paperBuy(state,selected,amt,CFG.platformFeeBps):paperSell(state,selected,amt,CFG.platformFeeBps);
+    save();toast(`Paper ${tr.side} filled: ${fmtUsd(tr.amountUsd)} · fee ${fmtUsd(tr.fee)}`);render()}
+   catch(e){toast(e.message)}})});
+ $('#orderBtn')?.addEventListener('click',()=>{modal(`<h2>Paper order — ${esc(selected.symbol)}</h2>
+  <label class="fld">Type<select id="ordType"><option value="limit-buy">Limit buy</option><option value="limit-sell">Limit sell</option>
+  <option value="tp">Take profit</option><option value="sl">Stop loss</option></select></label>
+  <label class="fld">Trigger price (USD)<input id="ordPrice" type="number" step="any" value="${selected.priceUsd}"></label>
+  <label class="fld">Buy amount USD / sell %<input id="ordSize" type="number" value="100"></label>
+  <div class="quick"><button class="primary" id="ordSave">Create paper order</button><button class="ghost" id="ordCancel">Cancel</button></div>`);
+  $('#ordCancel').onclick=closeModal;$('#ordSave').onclick=()=>{const type=$('#ordType').value,size=num($('#ordSize').value);
+   if(!(num($('#ordPrice').value)>0)||!(size>0))return toast('Enter valid price and size');
+   state.orders.unshift({id:'o'+Date.now(),type,chain:selected.chain,address:selected.address,symbol:selected.symbol,
+    triggerPrice:num($('#ordPrice').value),amountUsd:type==='limit-buy'?size:undefined,pct:type==='limit-buy'?undefined:Math.min(100,size),status:'open',ts:Date.now()});
+   save();closeModal();toast('Paper order created');view='orders';render()}});
+ $('#alertBtn')?.addEventListener('click',()=>{modal(`<h2>Price alert — ${esc(selected.symbol)}</h2>
+  <label class="fld">Direction<select id="alDir"><option value="above">Above</option><option value="below">Below</option></select></label>
+  <label class="fld">Target price (USD)<input id="alPrice" type="number" step="any" value="${selected.priceUsd}"></label>
+  <div class="quick"><button class="primary" id="alSave">Create alert</button><button class="ghost" id="alCancel">Cancel</button></div>`);
+  $('#alCancel').onclick=closeModal;$('#alSave').onclick=()=>{if(!(num($('#alPrice').value)>0))return toast('Enter valid price');
+   state.alerts.unshift({id:'a'+Date.now(),chain:selected.chain,address:selected.address,symbol:selected.symbol,
+    direction:$('#alDir').value,targetPrice:num($('#alPrice').value),status:'open',ts:Date.now()});
+   save();closeModal();toast('Alert created');view='alerts';render()}});
+ $('#intelAdd')?.addEventListener('click',()=>{const c=$('#intelChain').value,a=$('#intelAddr').value.trim();
+  if(!isValidWatchWallet(c,a))return toast('Invalid public address for '+NETWORKS[c].name);
+  if(state.intel.some(w=>w.chain===c&&w.address.toLowerCase()===a.toLowerCase()))return toast('Wallet already tracked');
+  state.intel.unshift({chain:c,address:a,label:$('#intelLabel').value.trim()});save();toast('Wallet tracked (watch-only)');render()});
+ v.querySelectorAll('[data-intel-del]').forEach(b=>b.onclick=()=>{state.intel.splice(num(b.dataset.intelDel),1);save();render()});
+ $('#burnAdd')?.addEventListener('click',()=>{const c=$('#burnChain').value,a=$('#burnAddr').value.trim();
+  if(!isValidWatchWallet(c,a))return toast('Invalid public address for '+NETWORKS[c].name);
+  state.burner={chain:c,address:a,watchOnly:true};save();toast('Watch-only address saved');render()});
+ $('#burnCopy')?.addEventListener('click',async()=>{await navigator.clipboard?.writeText(state.burner.address);toast('Receive address copied')});
+ $('#burnRemove')?.addEventListener('click',()=>confirmBox('Remove watch-only wallet?','This only removes the saved public address from this browser.','Remove',()=>{state.burner=null;save();render()}));
+ v.querySelectorAll('[data-open-pos]').forEach(b=>b.onclick=()=>{selected=tokens.find(t=>tokenKey(t.chain,t.address)===b.dataset.openPos)||selected;view='trade';render()});
+ $('#resetPaper')?.addEventListener('click',()=>confirmBox('Reset paper account?','Cash, positions, orders, alerts and history in this browser will reset.','Reset paper',()=>{
+  const keep={intel:state.intel,prefs:state.prefs,burner:state.burner,settings:state.settings};state={...emptyState(),...keep};save();render()}));
+ v.querySelectorAll('[data-order-cancel]').forEach(b=>b.onclick=()=>{const o=state.orders.find(x=>x.id===b.dataset.orderCancel);if(o)o.status='cancelled';save();render()});
+ v.querySelectorAll('[data-alert-cancel]').forEach(b=>b.onclick=()=>{const a=state.alerts.find(x=>x.id===b.dataset.alertCancel);if(a)a.status='cancelled';save();render()});
+ v.querySelectorAll('[data-pref]').forEach(c=>c.onchange=()=>{state.prefs[c.dataset.pref]=c.checked;save();toast('Preference saved')});
+ $('#saveSettings')?.addEventListener('click',()=>{state.settings={preset:num($('#setPreset').value)||100,slippageBps:num($('#setSlip').value),priorityUsd:num($('#setPrio').value)};save();toast('Settings saved')});
+ $('#adminUnlock')?.addEventListener('click',()=>confirmBox('Admin preview','Demo gate only. Real admin needs backend authentication and role checks.','Unlock preview',()=>{adminUnlocked=true;render()}));
+ $('#adminLock')?.addEventListener('click',()=>{adminUnlocked=false;render()});
+ $('#tgBtn2')?.addEventListener('click',()=>window.open('https://t.me/RugShieldDEXBot','_blank','noopener'));
 }
-async function fetchToken(chain,address){
-  const data=await getJson(`${DEX}/token-pairs/v1/${chain}/${encodeURIComponent(address)}`);
-  const list=bestPairPerToken(Array.isArray(data)?data:(data.pairs||[]));
-  return list.find(t=>tokenKey(t.chain,t.address)===tokenKey(chain,address))||list[0]||null;
-}
-async function search(q){
-  q=q.trim(); if(!q) return discover();
-  if(isTokenAddress(q)){
-    for(const c of guessChains(q)){ const t=await fetchToken(c,q).catch(()=>null); if(t) return [t]; }
-    return [];
-  }
-  const data=await getJson(DEX+'/latest/dex/search?q='+encodeURIComponent(q));
-  return bestPairPerToken(data.pairs||[]);
-}
-
-function scoreBadge(t){ const s=rugScore(t);
-  const cls=s.score>=65?'good':s.score>=40?'mid':'bad';
-  return `<span class="score ${cls}" title="Rug score">${s.score}</span>`; }
-function renderList(){
-  let list = listMode==='watchlist'
-    ? state.watchlist.map(w=>priceCache[tokenKey(w.chain,w.address)]||{...w,priceUsd:0,change24h:0,liquidityUsd:0,volume24h:0})
-    : sortTokens(tokens, listMode);
-  list = filterChain(list, chainFilter).slice(0,60);
-  $('#tokenList').innerHTML = list.length ? list.map(t=>`
-    <button class="token-row ${selected&&tokenKey(selected.chain,selected.address)===tokenKey(t.chain,t.address)?'sel':''}"
-      data-chain="${esc(t.chain)}" data-addr="${esc(t.address)}">
-      <span class="tok">${t.imageUrl?`<img src="${esc(safeUrl(t.imageUrl))}" alt="" loading="lazy" onerror="this.remove()">`:''}
-        <span><b>${esc(t.symbol)}</b> <small>${esc(CHAIN_LABEL[t.chain]||t.chain)} · ${fmtAge(t.pairCreatedAt)}</small><br>
-        <small>${esc(t.name||shortAddr(t.address))}</small></span></span>
-      <span class="mono">${fmtPrice(t.priceUsd)}<br><span class="${t.change24h>=0?'up':'down'}">${fmtPct(t.change24h)}</span></span>
-      <span class="mono">${fmtUsd(t.liquidityUsd)}<br><small class="muted">vol ${fmtUsd(t.volume24h)}</small></span>
-      ${scoreBadge(t)}
-    </button>`).join('')
-    : '<p class="muted pad">No tokens found. Try another chain or paste a contract.</p>';
-  document.querySelectorAll('.token-row').forEach(el=>el.onclick=()=>selectToken(el.dataset.chain,el.dataset.addr));
-}
-async function selectToken(chain,address){
-  const known=priceCache[tokenKey(chain,address)];
-  if(known){ selected=known; renderList(); renderDetail(); }
-  try{ const t=await fetchToken(chain,address);
-    if(t){ selected=t; priceCache[tokenKey(t.chain,t.address)]=t; renderList(); renderDetail(); renderSide(); }
-    else if(!known) toast('Token not found on DexScreener for '+chain);
-  }catch(e){ toast('DexScreener fetch failed: '+e.message); }
-}
-function stat(label,value){ return `<div class="stat"><small>${label}</small><b>${value}</b></div>`; }
-function renderDetail(){
-  const t=selected, el=$('#detail'); if(!t) return;
-  const s=rugScore(t), pos=state.positions[tokenKey(t.chain,t.address)];
-  const watched=state.watchlist.some(w=>tokenKey(w.chain,w.address)===tokenKey(t.chain,t.address));
-  const socials=[...t.websites.map(u=>({type:'website',url:u})),...t.socials]
-    .filter(x=>safeUrl(x.url)).map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.type)}</a>`).join(' · ');
-  el.innerHTML=`
-  <div class="detail-head">
-    ${t.imageUrl?`<img src="${esc(safeUrl(t.imageUrl))}" alt="" onerror="this.remove()">`:''}
-    <div><h2>${esc(t.symbol)} <small class="muted">${esc(t.name)}</small></h2>
-    <span class="mono muted">${esc(CHAIN_LABEL[t.chain])} · ${esc(t.dex)} · ${esc(shortAddr(t.address))}
-      <button class="link" id="copyAddr" type="button">copy</button></span><br>
-    <span class="mono" style="font-size:18px">${fmtPrice(t.priceUsd)}</span>
-    <span class="${t.change24h>=0?'up':'down'}">${fmtPct(t.change24h)} 24h</span>
-    ${socials?`<br><span class="small">${socials}</span>`:''}</div>
-    <span style="margin-left:auto;display:flex;gap:6px">
-      <button class="ghost" id="watchBtn" type="button">${watched?'⭐ Watching':'☆ Watch'}</button>
-      <button class="ghost" id="alertBtn" type="button">🔔 Alert</button></span>
-  </div>
-  <div class="stats">
-    ${stat('Liquidity',fmtUsd(t.liquidityUsd))}${stat('Volume 24h',fmtUsd(t.volume24h))}
-    ${stat('Market cap',fmtUsd(t.mcap))}${stat('FDV',fmtUsd(t.fdv))}
-    ${stat('Pair age',fmtAge(t.pairCreatedAt))}${stat('Txns 24h',t.txns24h.toLocaleString())}
-    ${stat('1h',fmtPct(t.change1h))}${stat('6h',fmtPct(t.change6h))}
-  </div>
-  <iframe class="chart" title="DexScreener chart" loading="lazy"
-    src="https://dexscreener.com/${esc(t.chain)}/${esc(t.pairAddress)}?embed=1&theme=dark&trades=0&info=0"></iframe>
-  <p class="src">Chart &amp; market data source: DexScreener. Rug score is a heuristic, never a safety guarantee.</p>
-  <div class="card" style="margin-top:10px">
-    <h3>🛡️ Rug score: ${s.score}/100 — ${esc(s.verdict)}</h3>
-    ${s.warnings.length?`<p class="warn">⚠️ ${s.warnings.map(esc).join(' · ')}</p>`:''}
-    <div class="small">${s.checks.map(c=>`<span class="${c.ok?'check-ok':'check-bad'}">${c.ok?'✓':'✗'} ${esc(c.label)}</span>`).join(' &nbsp; ')}</div>
-    ${pos?`<p class="small">Your paper position: <b class="mono">${pos.qty.toPrecision(6)} ${esc(t.symbol)}</b>
-      avg ${fmtPrice(pos.avgPrice)} · PnL <b class="${positionPnl(pos,t.priceUsd).pnl>=0?'up':'down'}">
-      ${fmtUsd(positionPnl(pos,t.priceUsd).pnl)} (${fmtPct(positionPnl(pos,t.priceUsd).pnlPct)})</b></p>`:''}
-  </div>
-  <div class="trade-grid">
-    <div class="card"><h3>Paper buy</h3>
-      <div class="amt-row">${[10,50,100,500].map(a=>`<button data-buyamt="${a}" type="button">$${a}</button>`).join('')}</div>
-      <label class="fld">Amount (paper USD)<input id="buyAmt" type="number" value="50" min="1"></label>
-      <p class="muted small">Simulated fee ${(CFG.platformFeeBps/100).toFixed(2)}% disclosed · slippage/impact simulated from liquidity.</p>
-      <button class="buy-btn" id="buyBtn" type="button">Paper buy ${esc(t.symbol)}</button>
-      <label class="fld">Limit buy at price (USD)<input id="limitBuyPrice" type="number" step="any" placeholder="${t.priceUsd}"></label>
-      <button class="ghost wide" id="limitBuyBtn" type="button">Place paper limit buy</button>
-    </div>
-    <div class="card"><h3>Paper sell</h3>
-      <div class="amt-row">${[25,50,75,100].map(p=>`<button data-sellpct="${p}" type="button">${p}%</button>`).join('')}</div>
-      <label class="fld">Sell % of position<input id="sellPct" type="number" value="50" min="1" max="100"></label>
-      <button class="sell-btn" id="sellBtn" type="button">Paper sell ${esc(t.symbol)}</button>
-      <label class="fld">TP / SL trigger price (USD)<input id="tpSlPrice" type="number" step="any" placeholder="${t.priceUsd}"></label>
-      <div class="amt-row"><button id="tpBtn" type="button">Set TP</button><button id="slBtn" type="button">Set SL</button></div>
-    </div>
-  </div>
-  <div class="card" style="margin-top:12px"><h3>Swap quote (live, read-only)</h3><div id="quoteBox">${quoteHtml(t)}</div></div>`;
-  $('#copyAddr').onclick=()=>navigator.clipboard?.writeText(t.address).then(()=>toast('Contract copied'));
-  $('#watchBtn').onclick=()=>{ const on=toggleWatchlist(state,t); save(); renderDetail(); renderList();
-    toast(on?'Added to watchlist':'Removed from watchlist'); };
-  $('#alertBtn').onclick=()=>{
-    const dir=confirm('OK = alert when price goes ABOVE target\nCancel = alert when BELOW')?'above':'below';
-    const target=num(prompt('Target price USD for '+t.symbol, t.priceUsd));
-    if(!(target>0)) return;
-    state.alerts.unshift({id:'a'+Date.now(),chain:t.chain,address:t.address,symbol:t.symbol,direction:dir,targetPrice:target,status:'open',ts:Date.now()});
-    save(); renderSide(); toast('Alert set '+dir+' '+fmtPrice(target)); };
-  document.querySelectorAll('[data-buyamt]').forEach(b=>b.onclick=()=>$('#buyAmt').value=b.dataset.buyamt);
-  document.querySelectorAll('[data-sellpct]').forEach(b=>b.onclick=()=>$('#sellPct').value=b.dataset.sellpct);
-  $('#buyBtn').onclick=()=>{ try{ const tr=paperBuy(state,t,num($('#buyAmt').value),CFG.platformFeeBps);
-    save(); afterTrade('Paper bought '+fmtUsd(tr.amountUsd)+' '+t.symbol+' · fee '+fmtUsd(tr.fee)); }
-    catch(e){ toast(e.message); } };
-  $('#sellBtn').onclick=()=>{ try{ const tr=paperSell(state,t,num($('#sellPct').value),CFG.platformFeeBps);
-    save(); afterTrade('Paper sold '+fmtUsd(tr.amountUsd)+' '+t.symbol+' · PnL '+fmtUsd(tr.pnl)); }
-    catch(e){ toast(e.message); } };
-  $('#limitBuyBtn').onclick=()=>addOrder('limit-buy',num($('#limitBuyPrice').value),{amountUsd:num($('#buyAmt').value)});
-  $('#tpBtn').onclick=()=>addOrder('tp',num($('#tpSlPrice').value),{pct:100});
-  $('#slBtn').onclick=()=>addOrder('sl',num($('#tpSlPrice').value),{pct:100});
-  const qb=$('#quoteBtn'); if(qb) qb.onclick=()=>loadQuote(t);
-}
-function addOrder(type,triggerPrice,extra){
-  if(!(triggerPrice>0)) return toast('Enter a trigger price');
-  state.orders.unshift({id:'o'+Date.now(),type,chain:selected.chain,address:selected.address,
-    symbol:selected.symbol,triggerPrice,status:'open',ts:Date.now(),...extra});
-  save(); renderSide(); toast('Paper order placed: '+type+' @ '+fmtPrice(triggerPrice));
-}
-function quoteHtml(t){
-  const feeNote=`Platform fee ${(CFG.platformFeeBps/100).toFixed(2)}% (${CFG.platformFeeBps} bps), disclosed`+
-    (CFG.jupiterFeeAccount?'':' — fee account not configured yet, not collecting');
-  if(t.chain==='solana') return `
-    <label class="fld">Spend SOL<input id="quoteSol" type="number" value="0.1" step="any" min="0"></label>
-    <button class="primary" id="quoteBtn" type="button">Get Jupiter quote</button>
-    <p class="muted small">${feeNote}. Quote only — signing needs your external wallet / audited signer, disabled here.</p>
-    <div id="quoteOut" class="small mono"></div>`;
-  if(['bsc','ethereum','base'].includes(t.chain)) return `
-    <p class="small">EVM quotes via 0x need an API key, so they must run through a backend proxy
-    (never put the key in browser code). ${CFG.evmQuoteBackendUrl?'Backend configured.':'Backend not configured yet — see docs/WEB.md.'}</p>
-    <p class="muted small">${feeNote}.</p>`;
-  return `<p class="small">TON quotes (STON.fi/Omniston) need the TON adapter/backend; paper trading works now.</p>
-    <p class="muted small">${feeNote}.</p>`;
-}
-async function loadQuote(t){
-  const out=$('#quoteOut'); out.textContent='Fetching Jupiter quote…';
-  try{
-    const lamports=Math.floor(num($('#quoteSol').value)*1e9);
-    const url=jupiterQuoteUrl({outputMint:t.address,amountLamports:lamports,slippageBps:100,platformFeeBps:CFG.platformFeeBps});
-    const q=await getJson(url);
-    out.innerHTML=`Out: <b>${esc(q.outAmount)}</b> base units · impact ${esc(q.priceImpactPct||'—')}% ·
-      route ${(q.routePlan||[]).map(r=>esc(r.swapInfo?.label||'')).filter(Boolean).join(' → ')||'—'}<br>
-      <span class="muted">Read-only quote from Jupiter. No transaction built or signed.</span>`;
-  }catch(e){ out.textContent='Quote failed: '+e.message+' (Jupiter may require API key / rate limit)'; }
-}
-function afterTrade(msg){ toast(msg); renderPortfolio(); renderSide(); renderDetail(); }
-function renderPortfolio(){
-  let value=0;
-  const rows=Object.values(state.positions).map(pos=>{
-    const t=priceCache[tokenKey(pos.chain,pos.address)], price=t?.priceUsd||pos.avgPrice;
-    const p=positionPnl(pos,price); value+=p.value;
-    return `<div class="row-item"><span><b>${esc(pos.symbol)}</b> <small class="muted">${esc(CHAIN_LABEL[pos.chain])}</small>
-      <button class="link x" data-open="${esc(pos.chain)}|${esc(pos.address)}" type="button">open</button></span>
-      <span class="mono small">${pos.qty.toPrecision(5)} · avg ${fmtPrice(pos.avgPrice)} · now ${fmtPrice(price)}</span>
-      <span class="mono small ${p.pnl>=0?'up':'down'}">${fmtUsd(p.value)} · PnL ${fmtUsd(p.pnl)} (${fmtPct(p.pnlPct)})</span></div>`;
-  }).join('');
-  $('#pfCash').textContent=fmtUsd(state.cash);
-  $('#pfValue').textContent=fmtUsd(value);
-  $('#pfFees').textContent=fmtUsd(state.feesPaid||0);
-  $('#positions').innerHTML=rows||'<p class="muted small">No paper positions yet.</p>';
-  document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{
-    const [c,a]=b.dataset.open.split('|'); selectToken(c,a); window.scrollTo({top:0,behavior:'smooth'}); });
-}
-function renderSide(){
-  const el=$('#sideBody');
-  if(sideMode==='trading'){
-    el.innerHTML=state.trades.length?state.trades.slice(0,30).map(tr=>`
-      <div class="row-item"><span><b class="${tr.side==='buy'?'up':'down'}">${tr.side.toUpperCase()}</b>
-        ${esc(tr.symbol)} <small class="muted">${esc(CHAIN_LABEL[tr.chain])} · ${new Date(tr.ts).toLocaleString()}</small></span>
-      <span class="mono small">${fmtUsd(tr.amountUsd)} @ ${fmtPrice(tr.price)} · fee ${fmtUsd(tr.fee)}
-        ${tr.pnl!==undefined?'· PnL '+fmtUsd(tr.pnl):''} · paper</span></div>`).join('')
-      :'<p class="muted small">No paper trades yet.</p>';
-  } else if(sideMode==='orders'){
-    const open=state.orders.filter(o=>o.status==='open');
-    el.innerHTML=open.length?open.map(o=>`
-      <div class="row-item"><span><b>${esc(o.type)}</b> ${esc(o.symbol)}
-        <button class="link x" data-cancel="${esc(o.id)}" type="button">cancel</button></span>
-      <span class="mono small">trigger ${fmtPrice(o.triggerPrice)}${o.amountUsd?' · '+fmtUsd(o.amountUsd):''}${o.pct?' · '+o.pct+'%':''} · paper</span></div>`).join('')
-      :'<p class="muted small">No open paper orders. Set limit/TP/SL from a token page.</p>';
-    el.querySelectorAll('[data-cancel]').forEach(b=>b.onclick=()=>{
-      state.orders=state.orders.filter(o=>o.id!==b.dataset.cancel); save(); renderSide(); });
-  } else {
-    el.innerHTML=state.alerts.length?state.alerts.slice(0,30).map(a=>`
-      <div class="row-item"><span>🔔 <b>${esc(a.symbol)}</b> ${esc(a.direction)} ${fmtPrice(a.targetPrice)}
-        <button class="link x" data-delalert="${esc(a.id)}" type="button">delete</button></span>
-      <span class="mono small">${esc(a.status)} · ${esc(CHAIN_LABEL[a.chain])}</span></div>`).join('')
-      :'<p class="muted small">No alerts. Use 🔔 on a token page.</p>';
-    el.querySelectorAll('[data-delalert]').forEach(b=>b.onclick=()=>{
-      state.alerts=state.alerts.filter(a=>a.id!==b.dataset.delalert); save(); renderSide(); });
-  }
-  renderPortfolio();
-}
-// Refresh prices for positions/orders/alerts/watchlist, then fire paper orders + alerts.
-async function refreshTracked(){
-  const refs=new Map();
-  const add=(c,a)=>refs.set(tokenKey(c,a),[c,a]);
-  Object.values(state.positions).forEach(p=>add(p.chain,p.address));
-  state.orders.filter(o=>o.status==='open').forEach(o=>add(o.chain,o.address));
-  state.alerts.filter(a=>a.status==='open').forEach(a=>add(a.chain,a.address));
-  state.watchlist.forEach(w=>add(w.chain,w.address));
-  if(selected) add(selected.chain,selected.address);
-  await Promise.allSettled([...refs.values()].map(async([c,a])=>{
-    const t=await fetchToken(c,a); if(t) priceCache[tokenKey(c,a)]=t; }));
-  for(const o of state.orders){
-    const t=priceCache[tokenKey(o.chain,o.address)]; if(!t||!orderTriggered(o,t.priceUsd)) continue;
-    try{
-      if(o.type==='limit-buy') paperBuy(state,t,o.amountUsd||50,CFG.platformFeeBps);
-      else paperSell(state,t,o.pct||100,CFG.platformFeeBps);
-      o.status='filled'; toast('Paper order filled: '+o.type+' '+o.symbol+' @ '+fmtPrice(t.priceUsd));
-    }catch(e){ o.status='failed'; toast('Order failed: '+e.message); }
-  }
-  for(const a of state.alerts){
-    const t=priceCache[tokenKey(a.chain,a.address)];
-    if(t&&alertTriggered(a,t.priceUsd)){ a.status='triggered';
-      toast('🔔 '+a.symbol+' '+a.direction+' '+fmtPrice(a.targetPrice)+' (now '+fmtPrice(t.priceUsd)+')'); }
-  }
-  if(selected){ const t=priceCache[tokenKey(selected.chain,selected.address)]; if(t) selected=t; renderDetail(); }
-  save(); renderSide(); renderList();
-}
-async function loadList(loader){
-  $('#tokenList').innerHTML='<p class="muted pad">Loading live pairs from DexScreener…</p>';
-  try{ tokens=await loader();
-    for(const t of tokens) priceCache[tokenKey(t.chain,t.address)]=t;
-    $('#updatedAt').textContent=new Date().toLocaleTimeString();
-    renderList(); renderSide();
-    if(!selected&&tokens.length) selectToken(sortTokens(tokens,'trending')[0].chain,sortTokens(tokens,'trending')[0].address);
-  }catch(e){ $('#tokenList').innerHTML='<p class="warn pad">DexScreener unavailable: '+esc(e.message)+'. Try Refresh.</p>'; }
-}
-function renderFeeCalc(){
-  const vol=num($('#calcVol').value), bps=num($('#calcBps').value);
-  try{ const p=feeProjection({dailyVolumeUsd:vol,feeBps:bps,days:30,referralSharePct:CFG.referralSharePct});
-    $('#calcOut').innerHTML=`At ${fmtUsd(vol)}/day and ${(bps/100).toFixed(2)}% fee:<br>
-      <b>${fmtUsd(p.daily)}/day</b> · <b>${fmtUsd(p.gross)}/30d gross</b><br>
-      Referral share (${CFG.referralSharePct}%): ${fmtUsd(p.referral)} · Net: <b>${fmtUsd(p.net)}/30d</b>`;
-  }catch(e){ $('#calcOut').textContent=e.message; }
-}
-// init
-$('#chainBar').innerHTML=['all',...CHAINS].map(c=>
-  `<button data-chain="${c}" class="${c==='all'?'on':''}" type="button">${c==='all'?'All chains':CHAIN_LABEL[c]}</button>`).join('');
-document.querySelectorAll('#chainBar button').forEach(b=>b.onclick=()=>{
-  chainFilter=b.dataset.chain;
-  document.querySelectorAll('#chainBar button').forEach(x=>x.classList.toggle('on',x===b)); renderList(); });
-document.querySelectorAll('#listTabs button').forEach(b=>b.onclick=()=>{
-  listMode=b.dataset.mode;
-  document.querySelectorAll('#listTabs button').forEach(x=>x.classList.toggle('on',x===b));
-  if(listMode==='watchlist') refreshTracked(); else renderList(); });
-document.querySelectorAll('#sideTabs button').forEach(b=>b.onclick=()=>{
-  sideMode=b.dataset.side;
-  document.querySelectorAll('#sideTabs button').forEach(x=>x.classList.toggle('on',x===b)); renderSide(); });
-$('#searchForm').onsubmit=e=>{ e.preventDefault(); const q=$('#searchInput').value;
-  loadList(async()=>{ const r=await search(q); if(r.length===1) setTimeout(()=>selectToken(r[0].chain,r[0].address),0); return r; }); };
-$('#refreshList').onclick=()=>loadList(discover);
-$('#refreshSide').onclick=async()=>{ await refreshTracked(); toast('Prices refreshed, orders/alerts checked'); };
-$('#resetPaper').onclick=()=>{ if(confirm('Reset paper portfolio, orders, alerts and watchlist?')){
-  state=emptyState(); save(); renderSide(); renderDetail(); renderList(); toast('Paper account reset to $10,000'); } };
-$('#walletBtn').onclick=()=>toast('Wallet connect is external-signing only and live signing is disabled until backend/signer audit. Paper mode needs no wallet. Never enter a seed phrase.');
-$('#feeSummary').textContent=`Swap fee ${(CFG.platformFeeBps/100).toFixed(2)}% disclosed · referral ${CFG.referralSharePct}% of fee · premium planned.`;
-$('#calcBps').value=CFG.platformFeeBps;
-$('#calcVol').oninput=renderFeeCalc; $('#calcBps').oninput=renderFeeCalc; renderFeeCalc();
-renderSide(); loadList(discover);
-setInterval(()=>{ refreshTracked().catch(()=>{}); }, 60000);
+$('#networkSel').innerHTML='<option value="all">All networks</option>'+CHAINS.map(c=>`<option value="${c}">${NETWORKS[c].icon} ${NETWORKS[c].name} · ${NETWORKS[c].native}</option>`).join('');
+$('#networkSel').onchange=e=>{chain=e.target.value;render()};
+$('#searchForm').onsubmit=e=>{e.preventDefault();search($('#searchInput').value)};
+$('#menuBtn').onclick=()=>{$('#moreBtn')?.click()};
+$('#walletBtn').onclick=()=>{view='burner';render();toast('Live wallet connect locked — watch-only preview available')};
+$('#tgBtn').onclick=()=>modal(`<h2>Telegram authentication — Preview</h2>
+ <p class="muted">Open the RugShield bot / Mini App. initData is verified server-side against the bot token; returning users restore their account. Telegram login never authorizes wallet signing or recovery.</p>
+ <div class="quick"><a class="primary" style="padding:10px 16px;border-radius:10px;color:#04150c;font-weight:800" href="https://t.me/RugShieldDEXBot" target="_blank" rel="noopener">Open @RugShieldDEXBot</a>
+ <button class="ghost" onclick="document.querySelector('#modal').classList.add('hidden')">Close</button></div>`);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeModal();$('#sheet').classList.add('hidden')}});
+render();loadTokens().then(()=>{checkTriggers();render()});
+setInterval(async()=>{await loadTokens();checkTriggers();if(view!=='trade')render();else renderStatus()},90000);

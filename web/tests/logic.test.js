@@ -55,3 +55,12 @@ test('address detection + fmt',()=>{
   assert.deepEqual(guessChains('So11111111111111111111111111111111111111112'),['solana']);
   assert.equal(fmtUsd(1500000),'$1.50M'); assert.equal(fmtAge(Date.now()-7200e3),'2.0h');
 });
+import {riskCategory,routeComparison,simulateTrade,isValidWatchWallet,NETWORKS} from '../logic.js';
+test('risk category never guarantees safe',()=>{const r=riskCategory(normalizePair(pair()));
+ assert.ok(['Low observed risk','Caution'].includes(r.category)); assert.match(r.note,/Never a guarantee/);
+ assert.ok(r.evidence.some(e=>!e.verified)); assert.equal(riskCategory(null).category,'Unknown / Insufficient data');});
+test('routes sorted by net output + simulation paper',()=>{const t=normalizePair(pair());
+ const routes=routeComparison(t,1000,50,100); assert.ok(routes[0].expectedOutUsd>=routes[1].expectedOutUsd);
+ const s=simulateTrade(t,'buy',1000); assert.equal(s.paper,true); assert.equal(s.broadcast,false); assert.ok(s.receipt.minReceivedUsd>0);});
+test('watch wallet validation + networks',()=>{assert.equal(Object.keys(NETWORKS).length,5);
+ assert.ok(isValidWatchWallet('base','0x'+'c'.repeat(40))); assert.equal(isValidWatchWallet('solana','0x'+'c'.repeat(40)),false);});
