@@ -11,3 +11,5 @@ dependencies=["aiogram==3.13.1","fastapi==0.115.6","uvicorn==0.32.1","sqlalchemy
 dev=["pytest==8.3.4"]
 [tool.pytest.ini_options]
 testpaths=["tests"]
+[tool.setuptools.packages.find]
+include=["apps*","engine*","adapters*","services*","workers*","database*","shared*","rugshield*"]
