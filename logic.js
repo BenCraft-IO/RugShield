@@ -198,3 +198,48 @@ export function simulateTrade(t,side,amountUsd,feeBps=PAPER_FEE_BPS,slippageBps=
     minReceivedUsd:best.minReceivedUsd,feeUsd:best.feeUsd,impactPct:best.impactPct}:null};
 }
 export const isValidWatchWallet=(chain,addr)=>CHAINS.includes(chain)&&guessChains(addr).includes(chain);
+
+// ---- Jupiter-style swap / bridge / portfolio ----
+export const COMMON_TOKENS={
+ solana:[{symbol:'SOL',name:'Solana',address:SOL_MINT,decimals:9,chain:'solana'},
+  {symbol:'USDC',name:'USD Coin',address:'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',decimals:6,chain:'solana'},
+  {symbol:'USDT',name:'Tether',address:'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB',decimals:6,chain:'solana'}],
+ bsc:[{symbol:'BNB',name:'BNB',address:'native',decimals:18,chain:'bsc'},{symbol:'USDT',name:'Tether',address:'0x55d398326f99059fF775485246999027B3197955',decimals:18,chain:'bsc'}],
+ ethereum:[{symbol:'ETH',name:'Ethereum',address:'native',decimals:18,chain:'ethereum'},{symbol:'USDC',name:'USD Coin',address:'0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',decimals:6,chain:'ethereum'}],
+ base:[{symbol:'ETH',name:'Ethereum',address:'native',decimals:18,chain:'base'},{symbol:'USDC',name:'USD Coin',address:'0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',decimals:6,chain:'base'}],
+ ton:[{symbol:'TON',name:'Toncoin',address:'native',decimals:9,chain:'ton'},{symbol:'USDT',name:'Tether',address:'EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs',decimals:6,chain:'ton'}]};
+export function swapPreview({fromToken,toToken,amount,priceUsd=0,feeBps=PAPER_FEE_BPS,slippageBps=100}={}){
+ amount=num(amount); if(!fromToken||!toToken) throw new Error('Select both tokens');
+ if(fromToken.chain!==toToken.chain) throw new Error('Use Bridge for cross-chain transfers');
+ if(tokenKey(fromToken.chain,fromToken.address)===tokenKey(toToken.chain,toToken.address)) throw new Error('Select two different tokens');
+ if(!(amount>0)) throw new Error('Enter an amount');
+ const amountUsd=priceUsd>0?amount*priceUsd:amount, fee=feeFor(amountUsd,feeBps);
+ return {paper:true,broadcast:false,chain:fromToken.chain,from:fromToken.symbol,to:toToken.symbol,amount,amountUsd,feeUsd:fee,
+  estimatedOutUsd:Math.max(0,amountUsd-fee),minReceivedUsd:Math.max(0,amountUsd-fee)*(1-num(slippageBps)/10000),
+  provider:fromToken.chain==='solana'?'Jupiter quote (Solana)':'Backend quote preview (0x/STON.fi)',
+  status:fromToken.chain==='solana'?'Quote only — paper execution':'Preview — backend required for live quote'};
+}
+export const BRIDGE_STATES=['CREATED','QUOTED','AWAITING_APPROVAL','SOURCE_SUBMITTED','SOURCE_CONFIRMED','DESTINATION_PENDING','COMPLETED','FAILED','REFUND_PENDING','REFUNDED','UNKNOWN_REQUIRES_RECONCILIATION'];
+export function bridgePreview({fromChain,toChain,token='USDC',amountUsd=0,feeBps=PAPER_FEE_BPS}={}){
+ if(!CHAINS.includes(fromChain)||!CHAINS.includes(toChain)) throw new Error('Select source and destination networks');
+ if(fromChain===toChain) throw new Error('Bridge needs two different networks');
+ amountUsd=num(amountUsd); if(!(amountUsd>0)) throw new Error('Enter an amount');
+ const providerFee=amountUsd*0.0015, platformFee=feeFor(amountUsd,feeBps), gas=fromChain==='ethereum'?4.5:fromChain==='solana'||fromChain==='ton'?0.05:0.35;
+ const routes=[{name:'Intent route (preview)',etaMin:3,feeUsd:providerFee+platformFee+gas},
+  {name:'Canonical bridge (preview)',etaMin:18,feeUsd:providerFee*0.6+platformFee+gas},
+  {name:'Aggregator route (preview)',etaMin:6,feeUsd:providerFee*1.2+platformFee+gas}]
+  .map(r=>({...r,estimatedOutUsd:Math.max(0,amountUsd-r.feeUsd),minReceivedUsd:Math.max(0,amountUsd-r.feeUsd)*0.995}))
+  .sort((a,b)=>b.estimatedOutUsd-a.estimatedOutUsd);
+ return {paper:true,broadcast:false,fromChain,toChain,token,amountUsd,routes,best:routes[0],states:BRIDGE_STATES,
+  status:'Preview only — no bridge transaction created',note:'Source confirmation is never shown as completed; destination/refund monitoring required.'};
+}
+export function portfolioAllocation(positions,priceOf){
+ const rows=Object.values(positions||{}).map(p=>{const value=p.qty*num(priceOf(p));return {...p,value,pnl:value-p.costUsd}});
+ const total=rows.reduce((a,r)=>a+r.value,0);
+ return rows.map(r=>({...r,allocationPct:total?r.value/total*100:0})).sort((a,b)=>b.value-a.value);
+}
+export function trenchesBuckets(list){
+ return {new:sortTokens(list,'new'),trending:sortTokens(list,'trending'),
+  soon:sortTokens((list||[]).filter(t=>t.liquidityUsd>=5000&&t.volume24h>=1000),'gainers'),
+  migrated:sortTokens((list||[]).filter(t=>t.liquidityUsd>=100000),'liquidity')};
+}
