@@ -1,0 +1,26 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>RugShield Paper</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>body{font-family:system-ui;background:#07130f;color:#fff;margin:0;padding:16px}h1{font-size:22px}
+.card{background:#10271c;border:1px solid #1e4633;border-radius:14px;padding:14px;margin:12px 0}
+input{width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #2a5a42;background:#0a1f16;color:#fff}
+button{background:#16a36a;color:#fff;border:0;border-radius:10px;padding:11px 14px;margin:6px 6px 0 0;font-weight:600}
+button.sell{background:#b33}pre{white-space:pre-wrap;word-break:break-word;color:#cfe8d8}.warn{color:#ffd27d}</style></head>
+<body><h1>🛡️ RugShield</h1><p class="warn">PAPER MODE — fake money. Never enter seed phrase/private key.</p>
+<div class="card"><input id="addr" placeholder="Paste token contract address">
+<button onclick="scan()">Scan</button><button onclick="buy(10)">Paper Buy $10</button><button onclick="buy(50)">Paper Buy $50</button>
+<button class="sell" onclick="sell(50)">Sell 50%</button><button class="sell" onclick="sell(100)">Sell 100%</button>
+<pre id="scanOut"></pre></div>
+<div class="card"><button onclick="load()">🔄 Refresh Portfolio / Orders</button><pre id="out">Loading…</pre></div>
+<script>
+const tg=window.Telegram?.WebApp; tg?.ready(); tg?.expand();
+function call(name,input,cb){ if(!tg?.Serverless){cb(new Error('Open inside Telegram Mini App'));return;}
+  tg.Serverless.call(name,input||{},cb); }
+function show(id,v){document.getElementById(id).textContent=typeof v==='string'?v:JSON.stringify(v,null,2);}
+function scan(){call('scanToken',{address:document.getElementById('addr').value.trim()},(e,r)=>show('scanOut',e?e.message:r));}
+function buy(n){call('paperBuy',{amountUsd:n},(e,r)=>{show('scanOut',e?e.message:r);load();});}
+function sell(n){call('paperSell',{pct:n},(e,r)=>{show('scanOut',e?e.message:r);load();});}
+function load(){call('refresh',{},(e,r)=>{ if(e){show('out',e.message);return;}
+  call('getPortfolio',{},(e2,p)=>show('out',e2?e2.message:p)); });}
+load();
+</script></body></html>

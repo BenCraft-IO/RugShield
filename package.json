@@ -1,0 +1,13 @@
+{
+  "name": "rugshield-serverless",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "mkdir -p dist && cp miniapp/index.html dist/index.html",
+    "test:serverless": "node --test serverless-tests/*.test.js",
+    "status": "npx tgcloud status",
+    "deploy": "npm run build && npx tgcloud push",
+    "migrate": "npx tgcloud migrate"
+  },
+  "devDependencies": { "@tgcloud/cli": "0.3.0" }
+}

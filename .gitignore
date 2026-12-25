@@ -7,3 +7,7 @@ config.local.json
 journal*.jsonl
 .DS_Store
 .venv/
+
+.tgcloud/
+node_modules/
+dist/
