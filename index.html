@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RugShield — DEX Terminal</title>
+<meta name="description" content="RugShield web DEX terminal: multi-chain token discovery, rug checks, paper trading. Live signing disabled until backend/signer audit.">
+<link rel="stylesheet" href="styles.css">
+<script src="config.js"></script>
+</head><body>
+<header class="top">
+  <div class="brand"><span class="shield">🛡️</span><div><b>RugShield</b><small>DEX Terminal · paper-first</small></div></div>
+  <form id="searchForm" class="search">
+    <input id="searchInput" placeholder="Search name / symbol, or paste contract address…" autocomplete="off" spellcheck="false">
+    <button type="submit">Scan</button>
+  </form>
+  <div class="top-actions">
+    <span class="badge paper">PAPER MODE</span>
+    <button id="walletBtn" class="ghost" type="button">Connect wallet</button>
+  </div>
+</header>
+<nav class="chains" id="chainBar" aria-label="Chain filter"></nav>
+<main class="layout">
+  <section class="col list-col">
+    <div class="tabs" id="listTabs">
+      <button data-mode="trending" class="on">🔥 Trending</button>
+      <button data-mode="new">✨ New</button>
+      <button data-mode="gainers">📈 Gainers</button>
+      <button data-mode="watchlist">⭐ Watchlist</button>
+    </div>
+    <div class="list-head"><span>Token</span><span>Price / 24h</span><span>Liq · Vol</span><span>Score</span></div>
+    <div id="tokenList" class="token-list"><p class="muted pad">Loading live pairs from DexScreener…</p></div>
+    <p class="src">Market data: DexScreener public API · refreshed <span id="updatedAt">—</span>
+      <button id="refreshList" class="link" type="button">↻ Refresh</button></p>
+  </section>
+
+  <section class="col detail-col" id="detail">
+    <p class="muted pad">Pick a token or paste a contract to see rug check, chart and paper trade panel.</p>
+  </section>
+
+  <aside class="col side-col">
+    <div class="card">
+      <div class="card-head"><h3>Paper portfolio</h3><button id="resetPaper" class="link" type="button">Reset</button></div>
+      <div class="kv"><span>Cash</span><b id="pfCash">—</b></div>
+      <div class="kv"><span>Positions value</span><b id="pfValue">—</b></div>
+      <div class="kv"><span>Fees paid (simulated)</span><b id="pfFees">—</b></div>
+      <div id="positions"></div>
+    </div>
+    <div class="card">
+      <div class="tabs small" id="sideTabs">
+        <button data-side="trading" class="on">Trading</button>
+        <button data-side="orders">Open Orders</button>
+        <button data-side="alerts">Alerts</button>
+      </div>
+      <div id="sideBody"></div>
+      <button id="refreshSide" class="wide ghost" type="button">↻ Refresh prices &amp; check orders/alerts</button>
+    </div>
+    <div class="card">
+      <h3>💰 Fee revenue model</h3>
+      <p class="muted small" id="feeSummary"></p>
+      <label class="fld">Daily swap volume (USD)<input id="calcVol" type="number" value="50000" min="0"></label>
+      <label class="fld">Platform fee (bps, 100 = 1%)<input id="calcBps" type="number" min="0" max="1000"></label>
+      <div id="calcOut" class="small"></div>
+      <p class="muted small">Fees are always disclosed before a swap. Referral share and premium
+      plan are in <a href="../docs/WEB.md">docs/WEB.md</a>. No hidden fees, no paid calls.</p>
+    </div>
+  </aside>
+</main>
+<footer class="foot">RugShield is a research/paper terminal. Nothing here is financial advice.
+Live signing is disabled until backend + isolated signer audit. Never enter a seed phrase or private key — we will never ask.</footer>
+<div id="toast" role="status"></div>
+<script type="module" src="app.js"></script>
+</body></html>
