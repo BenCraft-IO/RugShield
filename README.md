@@ -18,7 +18,7 @@ python3 -m unittest discover -s tests -v
 Core logic Python stdlib-testable; production deps pinned in pyproject/Docker. Paper default, mainnet signing OFF by default. See [SECURITY.md](SECURITY.md), [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md).
 
 ## Status
-Implemented: Telegram auth, persistent importable burner wallet (backup gate, encrypted, watch-only, duplicate protection), DB/paper portfolio/ledger/orders/alerts/workers, risk/Wallet Intelligence, quote comparison, Jupiter/EVM/TON adapters with explicit blockers, isolated signer authorization, cross-chain/tx state machines, API/Telegram terminal cores, Docker. 36 tests pass. Honest blockers in docs/IMPLEMENTATION.md (TON SDK address/signing, live provider verification, signing submission audit).
+Implemented: Telegram auth, persistent importable burner wallet (backup gate, encrypted, watch-only, duplicate protection), DB/paper portfolio/ledger/orders/alerts/workers, risk/Wallet Intelligence, quote comparison, Jupiter/EVM/TON adapters with explicit blockers, isolated signer authorization, cross-chain/tx state machines, API/Telegram terminal cores, Docker. 36 tests pass. Web: Jupiter-inspired swap/bridge/trenches/portfolio terminal, paper-first. Honest blockers in docs/IMPLEMENTATION.md (TON SDK address/signing, live provider verification, signing submission audit).
 
 ## Web DEX terminal
 Premium static web terminal in `web/` — Overview/Trenches, Trade/Swap, Security Scanner,

@@ -47,3 +47,47 @@ table{width:100%;border-collapse:collapse}th,td{padding:9px 8px;border-bottom:1p
 #tgBtn{display:none}.bottomnav{display:flex;position:fixed;bottom:0;left:0;right:0;background:var(--bg2);border-top:1px solid var(--line);z-index:40;padding:6px}
 .bottomnav button{flex:1;background:none;border:0;color:var(--muted);font-size:11px;font-weight:700;padding:8px 2px;min-height:52px}.bottomnav button.on{color:var(--neon)}
 .bottomnav span{display:block;font-size:19px}#view{padding:12px 12px 90px}iframe.chart{height:340px}}
+
+/* Jupiter-inspired clean dark green */
+:root{--bg:#050807;--bg2:#0a0f0d;--panel:#101613;--panel2:#151d18;--line:#1e2a22;--neon:#c7f284;--emerald:#22c55e}
+body{background:radial-gradient(900px 500px at 50% -10%,#12352455,transparent),var(--bg)}
+.sidebar{display:none!important}.shell{display:block}.mainwrap{max-width:1440px;margin:auto}
+.topbar{border-bottom:1px solid var(--line);background:rgba(5,8,7,.88);backdrop-filter:blur(14px);gap:14px}
+.topbrand{text-decoration:none;color:var(--text);display:flex;gap:8px;align-items:center}.topbrand b{font-family:"Space Grotesk";font-size:20px}.topbrand small{display:block;color:var(--neon);font-size:9px;letter-spacing:3px}
+#topNav{display:flex;gap:2px;align-items:center;overflow-x:auto;scrollbar-width:none}
+#topNav button{background:none;border:0;color:var(--muted);padding:9px 11px;border-radius:999px;font-weight:700;white-space:nowrap}
+#topNav button:hover{color:var(--text);background:var(--panel)}#topNav button.on{color:var(--neon);background:#1a2b1e}
+button.primary,.search button{background:var(--neon);color:#0a1405;border-radius:999px}
+.card{border-radius:18px;background:linear-gradient(180deg,var(--panel2),var(--panel))}
+.swap-wrap{max-width:520px;margin:8px auto}.swap-card{background:#111714;border:1px solid var(--line);border-radius:24px;padding:14px}
+.swap-box{background:#0b100d;border:1px solid var(--line);border-radius:18px;padding:14px}
+.swap-box label{color:var(--muted);font-size:13px;display:flex;justify-content:space-between}
+.swap-row{display:flex;gap:10px;align-items:center;margin-top:8px}
+.swap-row input{flex:1;min-width:0;background:none;border:0;font-size:30px;font-weight:700;padding:4px 0;font-family:"JetBrains Mono"}
+.token-pill{display:flex;gap:8px;align-items:center;background:#1c2620;color:var(--text);border:1px solid var(--line);border-radius:999px;padding:9px 13px;font-weight:800;white-space:nowrap}
+.flip{display:flex;justify-content:center;margin:-12px 0;position:relative;z-index:2}
+.flip button{width:42px;height:42px;border-radius:50%;background:#1c2620;color:var(--neon);border:4px solid #111714;font-size:18px}
+.big-cta{width:100%;padding:16px;border-radius:16px;font-size:17px;margin-top:12px}
+.allocbar{height:12px;border-radius:999px;overflow:hidden;display:flex;background:var(--panel2);margin:10px 0}
+.allocbar span{background:var(--emerald);border-right:2px solid var(--bg)}
+.quickbuy{display:flex;gap:6px;margin:0 0 10px}.quickbuy button{flex:1;padding:8px;border-radius:10px}
+.trench-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+@media(max-width:1100px){#topNav{display:none}.search{flex:1}}
+@media(max-width:820px){.topbrand small{display:none}.swap-row input{font-size:24px}}
+
+/* Jupiter live notes: slate-teal cards, electric lime CTA only */
+:root{--bg:#070b0a;--bg2:#0b1210;--panel:#121a17;--panel2:#16211c;--line:#22332a;--neon:#b8f135;--emerald:#34d399;--muted:#8fa8a0}
+.swap-card{background:#101713;border-radius:22px}.swap-box{background:#161f1a}
+.swap-row{flex-direction:row}.swap-row input{text-align:right}
+.seg{display:flex;background:#0b100d;border:1px solid var(--line);border-radius:999px;padding:4px;margin:10px 0}
+.seg button{flex:1;background:none;border:0;color:var(--muted);padding:9px;border-radius:999px;font-weight:800}
+.seg button.on{background:#22332a;color:var(--text)}
+.pills{display:flex;gap:6px;overflow-x:auto;padding:6px 0;scrollbar-width:none}
+.pills button{white-space:nowrap;background:var(--panel);border:1px solid var(--line);color:var(--muted);border-radius:999px;padding:8px 13px;font-weight:700}
+.pills button.on{color:#0a1405;background:var(--neon)}
+.token{border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;margin:0;padding:11px 4px}
+.bottombar{display:none}
+@media(max-width:820px){.bottombar{display:flex;position:fixed;left:10px;right:10px;bottom:76px;gap:10px;z-index:35}
+.bottombar button{flex:1;padding:15px;border-radius:14px;font-weight:900;border:0}
+.bottombar .buy{background:var(--neon);color:#0a1405}.bottombar .sell{background:#3a1220;color:#fda4af}}
+.accordion button{width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);color:var(--text);padding:15px 6px;font-weight:800}

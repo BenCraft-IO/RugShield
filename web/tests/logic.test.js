@@ -64,3 +64,21 @@ test('routes sorted by net output + simulation paper',()=>{const t=normalizePair
  const s=simulateTrade(t,'buy',1000); assert.equal(s.paper,true); assert.equal(s.broadcast,false); assert.ok(s.receipt.minReceivedUsd>0);});
 test('watch wallet validation + networks',()=>{assert.equal(Object.keys(NETWORKS).length,5);
  assert.ok(isValidWatchWallet('base','0x'+'c'.repeat(40))); assert.equal(isValidWatchWallet('solana','0x'+'c'.repeat(40)),false);});
+
+import {COMMON_TOKENS,swapPreview,bridgePreview,BRIDGE_STATES,portfolioAllocation,trenchesBuckets} from '../logic.js';
+test('swap preview validates + jupiter solana',()=>{
+ const s=swapPreview({fromToken:COMMON_TOKENS.solana[0],toToken:COMMON_TOKENS.solana[1],amount:2,priceUsd:100});
+ assert.equal(s.paper,true);assert.match(s.provider,/Jupiter/);assert.ok(s.minReceivedUsd<s.estimatedOutUsd);
+ assert.throws(()=>swapPreview({fromToken:COMMON_TOKENS.solana[0],toToken:COMMON_TOKENS.base[0],amount:1}),/Bridge/);
+});
+test('bridge preview states, no fake completion',()=>{
+ const b=bridgePreview({fromChain:'solana',toChain:'base',token:'USDC',amountUsd:500});
+ assert.equal(b.broadcast,false);assert.ok(b.best.estimatedOutUsd<500);assert.ok(BRIDGE_STATES.includes('REFUND_PENDING'));
+ assert.throws(()=>bridgePreview({fromChain:'base',toChain:'base',amountUsd:10}),/different/);
+});
+test('portfolio allocation + trenches buckets',()=>{
+ const rows=portfolioAllocation({a:{symbol:'A',qty:2,costUsd:10},b:{symbol:'B',qty:1,costUsd:5}},p=>p.symbol==='A'?10:20);
+ assert.equal(rows[0].allocationPct,50);
+ const bk=trenchesBuckets([{symbol:'X',liquidityUsd:200000,volume24h:5000,pairCreatedAt:1,change24h:5}]);
+ assert.equal(bk.migrated.length,1);assert.equal(bk.soon.length,1);
+});

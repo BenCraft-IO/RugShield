@@ -16,12 +16,26 @@ Set public values in `web/config.js` before deploy — public addresses/URLs onl
 Design: dark emerald/near-black, neon-green accent, Space Grotesk headings, Inter body,
 JetBrains Mono financial data. Original implementation; Padre Trenches / pump.fun / jup.ag
 used only as layout inspiration (trenches columns, quick-buy presets, swap card), no copied assets.
-Desktop sidebar + top status bar; mobile bottom nav (Overview/Trade/Scanner/Portfolio/More).
+Jupiter-inspired original UI: near-black blue-green, slate-teal cards, electric-lime CTA/active only,
+top navigation (Swap/Bridge/Trenches/Portfolio/Scanner…), centered rounded swap card with
+Market/Limit/DCA segmented control, Selling/Buying panels (token chip left, large amount right),
+circular flip, Ultra/Manual settings sheet, Ctrl/Cmd-K command search; mobile bottom nav
+(Swap/Trenches/Bridge/Portfolio/More) + token Buy/Sell bottom bar. Padre/pump.fun trenches:
+Pulse pills, New/Trending/Soon/Migrated dense ranked rows, paper quick buy $25 / sell 50%.
 
 Sections, all functional with live DexScreener data or labeled Demo/Paper/Preview/Coming Soon:
 - **Overview** — paper portfolio/PnL/positions/orders, quick actions, demo Smart Money,
   security alerts, Trenches columns (New / Trending / Gainers).
-- **Trade / Swap** — search/paste contract, DexScreener chart embed, stats, buy/sell presets +
+- **Swap (centered card, default view)** — network selector, token-selector pills (SOL/USDC/USDT,
+  BNB, ETH, TON + selected token), flip, amount, estimated/min received, disclosed fee, route,
+  slippage; Solana live Jupiter quote read-only (platformFeeBps only if fee account set);
+  EVM/TON backend-quote preview. Paper swap recorded, never broadcast.
+- **Bridge** — source/destination network+token+amount, flip, route comparison (intent/canonical/
+  aggregator preview), fee/ETA/min received, full state list incl. refund/reconciliation.
+  Preview/paper only, no fake completion; live needs provider + recovery monitoring + signer audit.
+- **Trenches** — New/Trending/Soon/Migrated buckets from live DexScreener, quick paper buy/sell.
+- **Portfolio** — allocation bar + % breakdown, holdings, cost basis, realized/unrealized PnL.
+- **Trade** — search/paste contract, DexScreener chart embed, stats, buy/sell presets +
   custom amount, slippage, priority-fee preview, route comparison by net output, estimated/min
   received, impact, disclosed fee, paper simulation receipt with confirmation. No broadcast.
 - **Security Scanner** — risk category (Low observed / Caution / High / Critical / Unknown),
